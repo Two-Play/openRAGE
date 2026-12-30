@@ -184,9 +184,9 @@ fn run() -> Result<()> {
         return cmd_dlc(game_dir.as_deref(), None, cmd);
     }
     // Packing a folder needs no game; with one, archives it has are not created.
-    if let Command::Oiv(OivCommand::Pack { dir, out, package }) = &cli.command {
+    if let Command::Oiv(OivCommand::Pack { dir, target, package_format, out, package }) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
-        return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
+        return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), (*target, *package_format), package);
     }
     // A new dictionary needs no game.
     if let Command::NewYtd { folder, game_kind, out, format, size, mips, srgb, linear } = cli.command {

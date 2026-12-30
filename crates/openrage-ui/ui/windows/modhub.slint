@@ -96,6 +96,7 @@ component HubCard inherits Rectangle {
 export component ModHubView inherits Reveal {
     in property <bool> busy;
     in property <bool> asi-available;
+    in property <bool> oiv-available;
     in property <bool> mods-available;
     in-out property <bool> mods-overlay;
     in property <string> overlay-folder: "mods";
@@ -159,9 +160,9 @@ export component ModHubView inherits Reveal {
                     HubCard {
                         icon: @image-url("../icons/package.svg");
                         title: @tr("OIV packages");
-                        description: @tr("Use this when you downloaded a mod as an .oiv file. You see every change before it is installed. GTA V only.");
+                        description: @tr("Use this when you downloaded a mod as an .oiv file. You see every change before it is installed. For GTA V and GTA IV.");
                         action: @tr("Install package (.oiv)…");
-                        enabled: !root.busy && root.asi-available;
+                        enabled: !root.busy && root.oiv-available;
                         clicked => { root.install-oiv(); }
                     }
                     HubCard {

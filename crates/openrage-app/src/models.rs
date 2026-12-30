@@ -397,7 +397,7 @@ impl LoadedModel {
             None => [1.0; 4],
         };
         let shader = self.drawables.get(drawable).and_then(|(_, d)| d.shaders.get(usize::from(shader)));
-        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass]).unwrap_or_default();
+        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass, s.glow]).unwrap_or_default();
         for own in own.into_iter().flatten() {
             tint.iter_mut().zip(own).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
         }
@@ -1200,6 +1200,9 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     crate::gta6::glass::colour(game_dir, &mut drawables);
     if vehicle {
         crate::gta6::vehicles::settle(&mut drawables);
+    } else {
+        // (The lights of vehicles are off.)
+        crate::gta6::glow::show(game_dir, &mut drawables);
     }
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
     // A gun is shown with the parts that are fixed to it.

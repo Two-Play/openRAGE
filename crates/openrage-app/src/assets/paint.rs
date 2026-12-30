@@ -118,6 +118,8 @@ pub struct Kinds {
     pub glass: f32,
     /// Glass with a colour of its own.
     pub lens: f32,
+    /// What gives off light.
+    pub glow: f32,
 }
 
 /// A linear value (0 to 1) as the byte screens and pictures have.
@@ -203,6 +205,8 @@ pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: 
                 Some(k.paint)
             } else if slot.surface == Some(Surface::Lens) {
                 Some(k.lens)
+            } else if slot.surface == Some(Surface::Glow) {
+                Some(k.glow)
             } else if slot.surface == Some(Surface::Glass)
                 || name.trim_start_matches("gta_").starts_with("vehicle_vehglass")
             {

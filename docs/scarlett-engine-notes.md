@@ -314,6 +314,11 @@ these palettes out.
 The letters of road signs are flat pieces with a distance map (`distancemap`,
 `0x0dbc5a4e`, and `0xcdab98a0`, name unknown): red is 0.5 on a letter's edge
 and more inside. What is below is not drawn; the palette gives the colour.
+They are models of their own: a board of a motorway comes without letters, and
+the map puts them in front of it. On the boards (`7F04A63A`, `B9C159DA`) the
+palette colours both layers, the metal and the foil over it (`7D4F12E2`).
+Other shaders with two layers have a palette too, but there the second layer is
+often rust. Which number says whether it is coloured was not found.
 
 The shader number `0x4344d2cc` of terrain holds two values, how often the
 layers repeat along each texture coordinate. Roads repeat a few times across
@@ -321,13 +326,30 @@ and many times along (3 and 36, for one).
 
 ### Glass
 
-Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`) and windows (`FA9CC069`) bind a palette (`2F4646CF`). It holds
+Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`), panes that break (`6A817597`, `298C4C0F`), counters
+(`18AC9863`), street lamps (`710B2E3F`), drinks (`12839CA7`, `656A1CDB`), `DB8B21BD`, `D9EC330C` and the windows of
+vehicles (`FA9CC069`) bind a palette (`2F4646CF`). It holds
 what the glass takes from the light: what comes through is 255 less that. The red of the second vertex colour (slot
 25) is the column. The third of its four rows gives the colours one expects of thin glass; that choice is ours. For
 props the number `2054B735` times the depth `0F2E7960` says how much of it counts: 500 in 2 mm, all of it, for a beer
 bottle, next to nothing for a table; for lights it is always 1. `1C250A16` seems to be how much the glass scatters. In lights a red of 0 is no
 glass at all (reflector, socket), 255 a part of the case. The palette of the lights is clear in column 0, amber
 in 2, red in 3. Their colour picture is no picture of a colour but the normal map of the ribs.
+
+The alpha of the colour picture says how dense the glass is: 64 of 255 for clear glass, up to 255 for lamps of salt.
+Plain white (`1e2c9340e14a7d07`) stands for no picture; as a palette it leaves the colour to the numbers.
+
+Many models of glass hold a solid copy of themselves (`BCF03FC1`) in the same level of detail. Byte 52 of a model says
+in which passes it is drawn, a bit for each: 0xFF for nearly all. Models that differ come in pairs, one with bit 0 and
+one without (0xC1 and 0xAE, 0x81 and 0xEE, 0xD1 and 0xAE); so do fences, signs and heaps of rubbish. Bit 0 is taken for
+what the camera sees. What the other bits stand for is not known.
+
+### What glows
+
+Lamps, screens and neon have a picture of the light they give off (`8E0D63EE`), a colour for it (`7AB0FD74`, 0 to 1 as
+sRGB) and a strength (`5FCB8723`, 1 to 2.4). The emitters of lamps (`am_lights_emitters.rpf`, such as
+`le_b_bottlechand_01a`) are only the part that glows, in plain white; the lamp itself is another model. The shaders of
+house windows (`4DBCAECB`, `281E9287`) have the picture without a strength.
 
 ### The material map
 
@@ -343,7 +365,13 @@ the material says how rough that is was not found (none tells leather and rubber
   set of 256 bits of segments that it hides of other pieces (`35FF19D7`; bit = number − 1). Shirts hide arms and
   chest, trousers under a shirt lose the waistband. An item can leave both out and take them from its parent.
   In a sorted map such a set follows its 4 bytes of key at once.
-- `83698D93` lists places for prints (chest, back, …) of 418 shirts. Which print goes there was not found.
+- `3B7601DE` has, for each space, a number (0, 1, 2, 128, …, it seems a bit for each state) and a set of up to 32 zones.
+  For the space `A9E764EB` these are the greens of slot 26 (0, 1, 10, 11, 20, 21), so a second and coarser division.
+  Some sets name all zones of a garment, so they do not say what is hidden; rather how a piece fits under another.
+- `83698D93` lists places for prints (chest, back, …) of 418 shirts. Which print goes there was not found: the
+  pictures that kits name beside it (`B70A22C1`) are wrinkles, masks of dirt and the maps of merged garments.
+- Hair is a model of one triangle in a file of 2 KB (`metapeds_hair.rpf`). No kind of file with the strands was found.
+- The only outfit of 15 people (`8C536DA0` for women, `E9AB3DE8` for men) lists a body, a shirt and shorts, but no head.
 - Sets and materials of `pedgarmentpresets_v2.#mt` list values with a name, a layer and a slot. `F4F6BFCC` is a
   pattern that repeats over the slot, on the second texture coordinates; how it is laid and coloured is in
   `openrage-app/src/gta6/patterns.rs`. 1,084 of the 13,070 sets have one, 909 of them from a material. `B3DDEC4E` seems
@@ -353,6 +381,11 @@ the material says how rough that is was not found (none tells leather and rubber
 
 A member of flags with more bits than its unit holds (kinds `63`, `64`, `65`: units of 1, 2 and 4 bytes) has the number of
 bits where other members have an index. It is as large as the units these bits take.
+
+### Sorted maps in the metadata
+
+A sorted map (kind `71`) has no structure for its pairs. The value starts where its alignment allows, right after the
+key: a pair of two hashes takes 8 bytes, one of a hash and 256 flags 36.
 
 ## How the world is put together
 

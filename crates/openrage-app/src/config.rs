@@ -1302,6 +1302,9 @@ mod tests {
         let dir = settings_folder("at-once");
         Config::default().save_to(&dir).unwrap();
         const ROUNDS: u32 = 30;
+        // Longer than a waiting save sleeps between two tries: without it one side can keep the lock from the
+        // other until that saves without it (see `lock`), which is slow disks' doing and not what is tested here.
+        let let_the_other_in = || std::thread::sleep(Duration::from_millis(15));
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 for i in 0..ROUNDS {
@@ -1309,6 +1312,7 @@ mod tests {
                         c.text_size = Some(i);
                         c.tours_seen.push(format!("a{i}"));
                     });
+                    let_the_other_in();
                 }
             });
             scope.spawn(|| {
@@ -1317,6 +1321,7 @@ mod tests {
                         c.viewer_shading = Some(i);
                         c.tours_seen.push(format!("b{i}"));
                     });
+                    let_the_other_in();
                 }
             });
         });

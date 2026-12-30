@@ -84,6 +84,12 @@ pub enum ModelError {
     Bad(String),
 }
 
+/// Where a model says in which passes it is drawn, a bit for each: 0xFF for most. Models that differ come in
+/// pairs, one with [`CAMERA_PASS`] and one without it (0xC1 and 0xAE, 0x81 and 0xEE).
+const PASSES: usize = 52;
+/// The pass of what the camera sees.
+const CAMERA_PASS: u8 = 1;
+
 fn bad(msg: impl Into<String>) -> ModelError {
     ModelError::Bad(msg.into())
 }
@@ -155,6 +161,10 @@ const TERRAIN_REPEATS: u32 = 0x4344_d2cc;
 /// first alone is it: it is always 1, whatever the depth.
 const GLASS_ABSORBS: u32 = 0x2054_b735;
 const GLASS_DEPTH: u32 = 0x0f2e_7960;
+
+/// The parameters of what glows: the colour of its light, and what that is multiplied with (1 to 2.4).
+const GLOW_COLOUR: u32 = 0x7ab0_fd74;
+const GLOW_STRENGTH: u32 = 0x5fcb_8723;
 
 /// How much of each of its four layers terrain shows by a second vertex
 /// colour: red, green and blue the first three, the rest the fourth; together one.
@@ -354,6 +364,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// The models at `list` that the camera sees. Glass comes with a solid copy of itself that only the other
+    /// passes draw. Where none is for the camera, all are taken.
+    fn seen_models(&self, list: usize, models: usize) -> Result<Vec<usize>, ModelError> {
+        let all = (0..models).map(|m| self.s(list + m * 8, 56)).collect::<Result<Vec<_>, _>>()?;
+        let seen = |model: &usize| self.sys.get(model + PASSES).is_none_or(|passes| passes & CAMERA_PASS != 0);
+        let some: Vec<usize> = all.iter().copied().filter(seen).collect();
+        Ok(if some.is_empty() { all } else { some })
+    }
+
     fn drawable(&self, at: usize, fallback_name: &str) -> Result<Drawable, ModelError> {
         if at + 176 > self.sys.len() {
             return Err(bad("a drawable outside the resource"));
@@ -364,8 +383,8 @@ impl<'a> Reader<'a> {
         let (list, models) = self.models(at)?;
         let skeleton = self.skeleton(at);
         let mut meshes = Vec::new();
-        for m in 0..models {
-            self.model(self.s(list + m * 8, 56)?, skeleton.as_ref(), &mut meshes)?;
+        for model in self.seen_models(list, models)? {
+            self.model(model, skeleton.as_ref(), &mut meshes)?;
         }
         let shaders = self.shaders(at).unwrap_or_default();
         self.repeat_terrain_layers(at, &shaders, &mut meshes);
@@ -466,6 +485,12 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
+    /// The colour of the light a shader gives off, if it can.
+    fn emits(&self, shader: usize) -> Option<[u8; 3]> {
+        let (colour, strength) = (self.number(shader, GLOW_COLOUR)?, self.number(shader, GLOW_STRENGTH)?);
+        Some(std::array::from_fn(|c| (colour[c] * strength[c] * 255.0).clamp(0.0, 255.0).round() as u8))
+    }
+
     /// Terrain in four layers repeats them along the first UV set times two
     /// numbers of its shader, one for each direction: the meshes get their
     /// first UV set multiplied by them, so the layers repeat along it as it is.
@@ -523,7 +548,9 @@ impl<'a> Reader<'a> {
                     || if light { 1.0 } else { self.number(shader, GLASS_DEPTH).map_or(1.0, |[depth, ..]| depth) };
                 let absorbs = glass.then(|| self.number(shader, GLASS_ABSORBS)).flatten();
                 let absorbs = absorbs.map(|[r, g, b, _]| [r, g, b].map(|by| by * depth()));
-                Ok(Shader { name_hash, textures, samplers, absorbs, ..Default::default() })
+                let emits =
+                    self.emits(shader).filter(|_| bound.iter().any(|b| b.0 == crate::drawable::param::GLOW_TEX));
+                Ok(Shader { name_hash, textures, samplers, absorbs, emits, ..Default::default() })
             })
             .collect()
     }
@@ -1026,6 +1053,20 @@ mod tests {
             put(&mut g, 0x100 + 36 + i * 2, &r.to_le_bytes());
         }
         (s, g)
+    }
+
+    #[test]
+    fn what_only_other_passes_draw_is_left_out() {
+        let (mut s, g) = resource();
+        // The model a second time, the same but for its passes.
+        let (list, model, copy) = (0x1A0, 0x1B0, 0x700);
+        s.copy_within(model..model + 56, copy);
+        put(&mut s, 0x180 + 8, &[2, 0, 2, 0]);
+        pointer(&mut s, list + 8, SYSTEM, copy);
+        for (passes, meshes) in [([0xFF, 0xFF], 2), ([0xC1, 0xAE], 1), ([0xEE, 0x81], 1), ([0xAE, 0xAE], 2)] {
+            (s[model + PASSES], s[copy + PASSES]) = (passes[0], passes[1]);
+            assert_eq!(parse(&s, &g).unwrap()[0].meshes.len(), meshes, "{passes:x?}");
+        }
     }
 
     #[test]

@@ -525,7 +525,12 @@ fn clearness(f: Finish) -> f32 {
     return clamp(f.exponent * 0.00178, 0.0, 1.0);
 }
 
-fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+// How much of glass with a colour its picture covers: a quarter of alpha is clear glass.
+fn density(alpha: f32) -> f32 {
+    return clamp((alpha - 0.25) / 0.75, 0.0, 1.0);
+}
+
+fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>, alpha: f32) -> vec3<f32> {
     let v = normalize(globals.eye.xyz - i.world);
     let n = select(-normal, normal, dot(normal, v) >= 0.0);
     let f = normalize(globals.forward.xyz);
@@ -555,6 +560,11 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         gloss = 200.0;
         base = 0.1;
         albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
+    }
+    let lens = abs(i.kind - LENS) < 0.5;
+    if (lens) {
+        strength = 1.0;
+        gloss = 200.0;
     }
     if (material.more.y > 0.0) {
         // A second, wide highlight brightens the metal itself, in linear light:
@@ -598,12 +608,10 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     if (glass) {
         mirror = min(fresnel * 0.8 + 0.06, 1.0);
     }
-    if (abs(i.kind - LENS) < 0.5) {
-        strength = 1.0;
-        gloss = 200.0;
+    if (lens) {
         mirror = min(fresnel * 0.5 + 0.04, 1.0);
         // Clear glass has no colour in the light, only what it mirrors.
-        albedo = colour * (1.25 - min(min(i.tint.r, i.tint.g), i.tint.b));
+        albedo = colour * mix(1.25 - min(min(i.tint.r, i.tint.g), i.tint.b), 1.0, density(alpha));
     }
     return filmic(albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec));
 }
@@ -761,7 +769,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     let white = vec3<f32>(1.0);
     let under = base.rgb * i.tint * mix(white, i.paint.rgb, min(i.paint.a * 2.0, 1.0));
-    let over = layer.rgb * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
+    // The palette of a sign in GTA VI colours both layers (see `Ground::Dyed`).
+    let dye = select(white, i.tint, i.shading.z > 0.1 && i.shading.z < 0.25);
+    let over = layer.rgb * dye * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
     var colour = mix(under, over, layer.a * i.shading.y);
     if (tinted) {
         colour = tinted_terrain_colour(i, ux, uy, vx, vy);
@@ -774,8 +784,12 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     if (mode > 0.5) {
         return vec4<f32>(shading_mode(i, n, colour, mode), base.a);
     }
+    if (globals.up.w > 0.5 && globals.right.w < 0.5 && abs(i.kind - LAMP) < 0.5) {
+        // It is on: no light of the studio changes it.
+        return vec4<f32>(colour, base.a);
+    }
     if (globals.up.w > 0.5 && globals.right.w < 0.5) {
-        return vec4<f32>(studio(i, n, colour, shine), base.a);
+        return vec4<f32>(studio(i, n, colour, shine, base.a), base.a);
     }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
@@ -850,8 +864,9 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
         let v = normalize(globals.eye.xyz - i.world);
         let edge = pow(1.0 - abs(dot(normalize(i.normal), v)), 3.0);
         let depth = 1.0 - min(min(i.tint.r, i.tint.g), i.tint.b);
-        let alpha = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
-        let c = shade(i, vec4<f32>(base.rgb, 1.0));
+        let clear = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
+        let alpha = mix(clear, 1.0, density(base.a));
+        let c = shade(i, base);
         return vec4<f32>(c.rgb * alpha, alpha);
     }
     let c = shade(i, base);
@@ -1831,6 +1846,11 @@ impl Assembly<'_> {
             _ if terrain && self.materials.far(part.drawable, mesh.shader) => Ground::FarLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
+            _ if shader
+                .is_some_and(|s| s.tint.is_some() && rage_formats::shaders::GTA6_SIGNS.contains(&s.name_hash)) =>
+            {
+                Ground::Dyed
+            }
             _ => Ground::No,
         };
         // Glass is blended over what lies behind it, as decals are.
@@ -1839,7 +1859,7 @@ impl Assembly<'_> {
             mask.is_some()
                 || rage_formats::shaders::is_decal(s.name_hash)
                 || s.glass.is_some()
-                || rage_formats::shaders::is_glass(s.name_hash)
+                || rage_formats::shaders::is_glass(s.name_hash) && !s.is_solid()
         });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
@@ -2011,6 +2031,9 @@ enum Ground {
     No,
     /// Something repeats over it (see [`openrage_app::render::Materials::ground`]).
     Repeated,
+    /// None, but the palette of its shader colours its second layer too (see
+    /// [`rage_formats::shaders::GTA6_SIGNS`]).
+    Dyed,
     /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
     Layers,
     /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
@@ -2051,8 +2074,16 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
         amount = (mesh.colors[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
     }
-    [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
+    let mark = match ground {
+        Ground::Repeated => 128,
+        Ground::Dyed => DYED,
+        _ => 0,
+    };
+    [sky, mark, other, amount]
 }
+
+/// The mark of [`Ground::Dyed`] in the second value of the shading: below that of any ground (0.25 of the whole).
+const DYED: u8 = 38;
 
 /// The mark of RDR2 terrain in the second value of the shading: above
 /// that of other ground (0.75 of the whole), below that of GTA V's terrain
@@ -3088,6 +3119,7 @@ mod tests {
         assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
         assert!((0.8..0.95).contains(&mark(super::MASKED)));
         assert!((0.95..0.98).contains(&mark(super::FAR_TERRAIN)));
+        assert!(mark(super::DYED) > 0.1 && mark(super::DYED) < 0.25, "no ground");
     }
 
     #[test]

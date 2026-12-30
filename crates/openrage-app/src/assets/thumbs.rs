@@ -46,7 +46,7 @@ const LOOKS: [(&str, &str, &[Category]); 3] = [
     // second pair of legs.
     ("gta4", "3", &[Category::Vehicles, Category::Peds]),
     ("gta5", "1", &Category::ALL),
-    ("gta6", "4", &Category::ALL),
+    ("gta6", "6", &Category::ALL),
 ];
 
 /// The same for RDR2, whose pictures also depend on its indexes (see [`drop_outdated_rdr2`]).
