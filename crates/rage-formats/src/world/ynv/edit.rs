@@ -1,7 +1,5 @@
 //! Writing the values of an edited XML into a navigation mesh.
 
-use rage_resource::builder::repack;
-
 use super::*;
 
 /// The values of the XML, written into a copy of the file's system segment.
@@ -75,7 +73,13 @@ impl Patch<'_> {
         for (node, r) in same_count(root, "Polygons", "Polygon", &mesh.polygons)? {
             let f = Fields(node);
             f.only(&["flags"])?;
-            let [first, rest @ ..] = f.hashes::<4>("flags")?;
+            let (first, rest) = if mesh.is_rdr2() {
+                let [first, rest @ ..] = f.hashes::<5>("flags")?;
+                (first, rest.to_vec())
+            } else {
+                let [first, rest @ ..] = f.hashes::<4>("flags")?;
+                (first, rest.to_vec())
+            };
             let first =
                 u16::try_from(first).map_err(|_| f.error("flags", "starts with a number of more than 16 bits"))?;
             self.put(r.start, &first.to_le_bytes());
@@ -104,9 +108,9 @@ impl Patch<'_> {
         for (at, name) in [(edge, "to"), (edge + 4, "also")] {
             let [area, polygon, flags] = f.list(name)?;
             let link = Link { area, polygon, flags };
-            let packed = link.pack().filter(|_| (area as usize) < self.mesh.areas);
+            let packed = link.pack(self.mesh.link_bits()).filter(|_| (area as usize) < self.mesh.areas);
             // The game's own links are kept even where they lead nowhere.
-            let packed = packed.or_else(|| self.old.u32_at(at).filter(|old| Link::unpack(*old) == link));
+            let packed = packed.or_else(|| self.old.u32_at(at).filter(|old| self.mesh.link(*old) == link));
             let packed = packed.ok_or_else(|| f.error(name, "has a number that is too large"))?;
             self.put(at, &packed.to_le_bytes());
         }
@@ -114,16 +118,27 @@ impl Patch<'_> {
     }
 
     fn portal(&mut self, f: &Fields, at: usize) -> Result<(), ResourceError> {
-        f.only(&["type", "angle", "flags", "x", "y", "z", "x2", "y2", "z2", "polygons", "areas"])?;
+        const NAMES: [&str; 11] = ["flags", "type", "angle", "x", "y", "z", "x2", "y2", "z2", "polygons", "areas"];
+        let [first, second] = self.mesh.portal_positions();
+        // Those of Red Dead Redemption 2 have no flags.
+        f.only(&NAMES[usize::from(self.mesh.is_rdr2())..])?;
         self.put(at, &[f.number("type")?, f.number("angle")?]);
-        self.put(at + 2, &f.number::<u16>("flags")?.to_le_bytes());
-        self.put_position(f, ["x", "y", "z"], at + 4)?;
-        self.put_position(f, ["x2", "y2", "z2"], at + 10)?;
-        for (i, polygon) in f.list::<u16, 4>("polygons")?.into_iter().enumerate() {
-            self.put(at + 16 + i * 2, &polygon.to_le_bytes());
+        self.put_position(f, ["x", "y", "z"], at + first)?;
+        self.put_position(f, ["x2", "y2", "z2"], at + second)?;
+        self.put_words(at + second + 6, f.list::<u16, 4>("polygons")?);
+        if self.mesh.is_rdr2() {
+            self.put_words(at + 22, f.list::<u16, 2>("areas")?);
+        } else {
+            self.put(at + 2, &f.number::<u16>("flags")?.to_le_bytes());
+            self.put(at + 24, &f.hash("areas")?.to_le_bytes());
         }
-        self.put(at + 24, &f.hash("areas")?.to_le_bytes());
         Ok(())
+    }
+
+    fn put_words<const N: usize>(&mut self, at: usize, words: [u16; N]) {
+        for (i, word) in words.into_iter().enumerate() {
+            self.put(at + i * 2, &word.to_le_bytes());
+        }
     }
 
     /// Gives the polygons whose corners moved a new box, and checks that they and the moved points are still in
@@ -146,7 +161,7 @@ impl Patch<'_> {
             let old = box_at(self.old, r.start + 0x18);
             let mut new = self.polygon_box(own, &vertices);
             for axis in 0..3 {
-                // The game's boxes are up to a quarter of a metre off: only an axis with a change gets a new one.
+                // The game's boxes are up to a step off: only an axis with a change gets a new one.
                 let at = axis * 2;
                 if own.iter().all(|&c| place(self.old, c)[at..at + 2] == place(&self.data, c)[at..at + 2]) {
                     new[at..at + 2].copy_from_slice(&old[at..at + 2]);
@@ -163,14 +178,15 @@ impl Patch<'_> {
         self.check_points()
     }
 
-    /// The box around the corners at `own`, in quarters of a metre: lowest and highest x, y and z.
+    /// The box around the corners at `own`, in the steps of the file: lowest and highest x, y and z.
     fn polygon_box(&self, own: &[usize], vertices: &[usize]) -> [i16; 6] {
+        let steps = self.mesh.box_steps();
         let mut out = [i16::MAX, i16::MIN, i16::MAX, i16::MIN, i16::MAX, i16::MIN];
         for &corner in own {
             let at = vertices[usize::from(self.data.u16_at(corner).unwrap_or(0))];
             for (i, v) in self.mesh.position(&self.data, at).into_iter().enumerate() {
-                out[i * 2] = out[i * 2].min((v * 4.0).floor() as i16);
-                out[i * 2 + 1] = out[i * 2 + 1].max((v * 4.0).ceil() as i16);
+                out[i * 2] = out[i * 2].min((v * steps).floor() as i16);
+                out[i * 2 + 1] = out[i * 2 + 1].max((v * steps).ceil() as i16);
             }
         }
         out
@@ -184,7 +200,7 @@ impl Patch<'_> {
                 if self.old[at..at + 6] == self.data[at..at + 6] {
                     continue;
                 }
-                let [x, y, _] = self.mesh.position(&self.data, at).map(|v| v * 4.0);
+                let [x, y, _] = self.mesh.position(&self.data, at).map(|v| v * self.mesh.box_steps());
                 let [x1, x2, y1, y2, ..] = leaf.cell.map(f64::from);
                 if !(x1..=x2).contains(&x) || !(y1..=y2).contains(&y) {
                     return Err(bad(format!("point {i} would leave its sector of the mesh")));
@@ -243,22 +259,20 @@ fn patched(res: &Resource, mesh: &Mesh, xml: &str) -> Result<Vec<u8>, ResourceEr
     Ok(patch.data)
 }
 
-/// The file `res` (page flags `flags`) with the values of `xml`; `None` when they are the same.
-pub fn from_xml(res: &Resource, flags: (u32, u32), xml: &str) -> Result<Option<Vec<u8>>, ResourceError> {
+/// `res` with the values of `xml`; `None` when they are the same. Every list stays where it is.
+pub fn edited(res: &Resource, xml: &str) -> Result<Option<Resource>, ResourceError> {
     let mesh = Mesh::read(res)?;
     let system = patched(res, &mesh, xml)?;
     if system == res.system {
         return Ok(None);
     }
     let new = Resource { version: res.version, system, graphics: res.graphics.clone() };
-    let file = repack(&new, flags.0, flags.1)?;
-    let back = Resource::from_rsc7(&file)?;
     // Its own XML must change nothing in what was written.
-    let same = patched(&back, &Mesh::read(&back)?, &Mesh::read(&back)?.to_xml(&back)?)? == new.system;
-    if back.system != new.system || !same {
+    let back = Mesh::read(&new)?;
+    if patched(&new, &back, &back.to_xml(&new)?)? != new.system {
         return Err(bad("the changed mesh does not read back as written"));
     }
-    Ok(Some(file))
+    Ok(Some(new))
 }
 
 /// Checks the writer on a file, in memory: its own XML must change no byte, and other flags of the first polygon

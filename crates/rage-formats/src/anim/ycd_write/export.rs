@@ -5,9 +5,10 @@ use std::fmt::Write;
 
 use rage_resource::{Resource, ResourceError};
 
-use super::super::clip::{RDR2_CLIP_SINGLE, bad, map_objects};
+use super::super::clip::{RDR2_CLIP_SINGLE, bad};
 use super::{
-    LAYER, NewAnimation, NewClip, NewLayer, NewPart, PART, RDR2_ROOT, SYS, animations_of, short_name, writable,
+    LAYER, NewAnimation, NewClip, NewLayer, NewPart, PART, RDR2_ROOT, animations_of, clip_addresses, short_name,
+    writable,
 };
 
 fn escape(text: &str) -> String {
@@ -185,7 +186,7 @@ fn animation_xml(out: &mut String, animation: &NewAnimation, rdr2: bool) -> Resu
 /// A clip dictionary (`.ycd`) as XML, called `name` in it if there is one. Animations without tracks or frames are
 /// left out, as are the clips' tags and properties: [`write_rdr2`](super::write_rdr2) keeps the template's.
 pub fn to_xml(res: &Resource, name: Option<&str>) -> Result<String, ResourceError> {
-    let clips = map_objects(res, res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?.into())?
+    let clips = clip_addresses(res)?
         .into_iter()
         .map(|clip| Ok((clip_of(res, clip)?, is_single(res, clip)?)))
         .collect::<Result<Vec<_>, ResourceError>>()?;

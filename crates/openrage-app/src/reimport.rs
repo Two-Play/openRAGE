@@ -50,7 +50,7 @@ fn back_of(game: Game, vpath: &str, name: &str) -> Option<Back> {
     }
     if !has_extension(name, "xml") {
         None
-    } else if has_extension(vpath, "ycd") {
+    } else if has_extension(vpath, "ycd") || (game == Game::Rdr2 && has_extension(vpath, "yad")) {
         Some(Back::Clips)
     } else {
         crate::metadata::in_game(game, vpath).then_some(Back::Metadata)
@@ -219,10 +219,11 @@ mod tests {
         assert_eq!(back_of(Game::Gta4, "pc/html/x.whm", "x.whm.html"), form(TextForm::WebPage));
         assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
         assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.tag"), None);
-        assert_eq!(back_of(GTA5, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
         for game in [GTA5, Game::Rdr2] {
             assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
+            assert_eq!(back_of(game, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
         }
+        assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         // Text that does not fit is refused when it is read, never written as it is.
         assert_eq!(back_of(Game::Gta4, "a.img/x.wad", "x.txt"), form(TextForm::Animations));

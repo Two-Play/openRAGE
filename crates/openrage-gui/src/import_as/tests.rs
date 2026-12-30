@@ -25,6 +25,9 @@ fn text_and_metadata_are_edited_and_other_files_replaced() {
     assert_eq!(edited("GTA VI", "tile_1_2.#hdat", Format::Text), Some(ImportAs::Text));
     assert_eq!(edited("GTA VI", "Player.#fd", Format::Text), Some(ImportAs::Text));
     assert_eq!(edited("GTA VI", "a.#sm", Format::Text), None, "a list of contents is only exported");
+    for (game, name) in [("RDR2", "a.ynv"), ("RDR2", "a.ypmd"), ("GTA V", "a.ypdb"), ("GTA V", "a.yld")] {
+        assert_eq!(edited(game, name, Format::Xml), Some(ImportAs::Xml), "{game} {name}");
+    }
     crate::navigate::set_game_label("GTA V");
 }
 

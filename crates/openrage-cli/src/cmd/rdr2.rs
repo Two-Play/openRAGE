@@ -210,8 +210,8 @@ fn scan_anim_rewrite(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tal
     }
 }
 fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, rebuild: bool) {
-    // Extension id 67 is `.#cd` (`.ycd` on PC).
-    if !(e.ext_id == 67 && e.is_resource) {
+    // Extension id 67 is `.#cd` (`.ycd` on PC), 78 `.#ad`.
+    if !(matches!(e.ext_id, 67 | 78) && e.is_resource) {
         return;
     }
     if rebuild {
@@ -379,9 +379,12 @@ fn pso_changed(data: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
+/// The extensions of metadata: `.ymf`, `.ymt`, `.ymap`, `.ytyp`, `.ych`, `.yas`.
+const METADATA: [u8; 6] = [1, 11, 73, 74, 75, 87];
+
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;
-    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+    if !METADATA.contains(&e.ext_id) {
         return;
     }
     if e.is_resource {
@@ -405,8 +408,7 @@ fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     }
 }
 fn scan_meta(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
-    // .ymap 73, .ytyp 74, .ymt 11, .ymf 1
-    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+    if !METADATA.contains(&e.ext_id) {
         return;
     }
     match check_meta(rpf, e) {
@@ -557,11 +559,16 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
 /// A resource with an XML form: written anew from it, unchanged and edited.
 fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
-    let Some(kind) = rage_formats::forms::Kind::of(&name).filter(|_| e.is_resource) else { return };
-    let check = rpf
-        .read_resource(e)
-        .map_err(anyhow::Error::from)
-        .and_then(|res| Ok(kind.check(&res, openrage_app::forms::RDR2)?));
+    let kind = rage_formats::forms::Kind::of(&name);
+    if !e.is_resource || kind.is_none() && !name.ends_with(".ynv") {
+        return;
+    }
+    let check = rpf.read_resource(e).map_err(anyhow::Error::from).and_then(|res| {
+        Ok(match kind {
+            Some(kind) => openrage_app::forms::check(kind, &res, true)?,
+            None => rage_formats::ynv::check(&res)?,
+        })
+    });
     match check {
         Ok(records) => {
             t.resources += 1;
@@ -780,8 +787,8 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.forms {
         outln!(
-            "\n{} files with {textures} records written from their XML, unchanged and with records changed, added \
-             and removed, each read back as written",
+            "\n{} files with {textures} records written from their XML, unchanged and changed (with records added \
+             and removed where that is possible), each read back as written",
             t.resources
         );
     }
