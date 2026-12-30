@@ -156,6 +156,15 @@ fn models_are_exported_and_replaced_where_the_converters_say() {
     );
 }
 
+#[test]
+fn the_materials_of_every_model_can_be_changed() {
+    agree(
+        "materials",
+        |_, r| r.edit == Edit::Parts && matches!(r.kind.category, Category::Model | Category::Fragment),
+        |_, name| crate::materials::is_model(name),
+    );
+}
+
 fn textures_only(name: &str) -> bool {
     crate::textures::is_particles(name)
 }

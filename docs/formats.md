@@ -42,8 +42,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
 | `.wdr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.wdd` | Model dictionary | 3D | glTF, OBJ, openFormats | – | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.wft` | Fragment | 3D | glTF, OBJ, openFormats | – | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
+| `.wdd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
+| `.wft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.wpfl` | Particles | text | text | – | text | partial | The text is too long for the window's editor: it is changed by exporting and importing it. |
 | `.wbn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.wbd` | Collision dictionary | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
@@ -302,9 +302,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ttpf` | Texture pool | opens like a folder | – | its parts | – | partial | Its textures are exported and replaced one by one in the opened pool; the tables of the pool are not fully known, so it is not written anew. |
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
-| `.#dr` | Model | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
-| `.#dd` | Model dictionary | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
-| `.#ft` | Fragment | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
+| `.#dr` | Model | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
+| `.#dd` | Model dictionary | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
+| `.#ft` | Fragment | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
 | `.#bdr` `.#bft` `.#bdd` | Ray-tracing structure | 3D | – | – | – | view only | Shown is the model it belongs to, which can be exported; the tree itself is not read. |
 | `.#vert` | Vertex data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#tsl` | Tangent-space data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
