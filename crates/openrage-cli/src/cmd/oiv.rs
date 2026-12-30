@@ -50,7 +50,7 @@ fn open_package(game_dir: &Path, file: &Path, wanted: Option<&str>) -> Result<op
     };
     let number = wanted.parse::<usize>().ok().filter(|n| (1..=pkg.contents.len()).contains(n)).map(|n| n - 1);
     // The names of one game may be the same, or the same as those of the other: then only a number tells them apart.
-    let found = match (number, &named(true)[..], &named(false)[..]) {
+    let found = match (&number, &named(true)[..], &named(false)[..]) {
         (Some(i), _, _) | (None, [i], _) | (None, [], [i]) => *i,
         (None, [], []) => bail!("the package has no content \"{wanted}\" for this game (see `openrage oiv info`)"),
         _ => bail!("the package has several contents \"{wanted}\": give the number that `openrage oiv info` lists"),
