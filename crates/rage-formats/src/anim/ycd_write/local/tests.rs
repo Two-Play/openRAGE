@@ -227,7 +227,7 @@ fn more_values_than_frames_are_refused() {
 
 #[test]
 fn a_block_with_a_table_of_values_is_rebuilt() {
-    let table = [2u32, 16, 1, 0.5f32.to_bits(), 1.0f32.to_bits(), 3 << 16 | 1].iter().flat_map(|v| v.to_le_bytes());
+    let table = [2u32, 16, 1, 0.5f32.to_bits(), 1.0f32.to_bits(), 3 << 16 | 1].into_iter().flat_map(u32::to_le_bytes);
     let frames = (0..10).map(|f| f % 2).collect();
     let indirect = StoredChannel { track: 3, component: 0, kind: 5, params: table.collect(), bits: 2, frames };
     let id = block_id(&template(), SYS + 0x300, "body").unwrap();
