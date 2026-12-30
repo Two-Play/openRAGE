@@ -160,7 +160,7 @@ impl Search {
 
     /// Another text is in the window (reloaded, another view, tabs shown another way): the search starts over
     /// at its top, and the bar counts again. Nothing is selected until a match is asked for.
-    fn text_set(&self, win: &EditorWindow) {
+    pub(super) fn text_set(&self, win: &EditorWindow) {
         let text = win.get_text();
         self.at.set(0);
         // A bar that is not shown counts again when it is.
@@ -239,13 +239,6 @@ pub(super) fn wire(win: &EditorWindow) -> Rc<Search> {
         on_match: Cell::new(false),
         seen: RefCell::new(win.get_text()),
         undo: RefCell::new(None),
-    });
-
-    let (w, s) = (win.as_weak(), Rc::clone(&search));
-    win.on_text_set(move || {
-        if let Some(win) = w.upgrade() {
-            s.text_set(&win);
-        }
     });
 
     let (w, s) = (win.as_weak(), Rc::clone(&search));

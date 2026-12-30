@@ -290,16 +290,16 @@ fn documents_of_the_wrong_kind_are_refused() {
 fn text_and_counts_beyond_what_fits_are_refused() {
     let pso = kitchen(false);
     let long = "x".repeat(70_000);
-    assert_eq!(failure(&pso, &format!("<fstr3>{long}</fstr3>")), "invalid PSO file: fstr3: string too long");
+    assert_eq!(failure(&pso, &format!("<fstr3>{long}</fstr3>")), "invalid PSO file: line 1: fstr3: string too long");
     let many = "1 ".repeat(70_000);
     assert_eq!(
         failure(&pso, &format!("<arrbig>{many}</arrbig>")),
-        "invalid PSO file: arrbig: 70000 items are more than an array holds"
+        "invalid PSO file: line 1: arrbig: 70000 items are more than an array holds"
     );
     let pairs = "<Item key=\"1\" />".repeat(70_000);
     assert_eq!(
         failure(&pso, &format!("<mshort>{pairs}</mshort>")),
-        "invalid PSO file: mshort: 70000 pairs are more than a map holds"
+        "invalid PSO file: line 1: mshort: 70000 pairs are more than a map holds"
     );
 }
 
@@ -308,7 +308,7 @@ fn nesting_beyond_the_depth_limit_is_refused() {
     let pso = kitchen(false);
     let body = format!("{}{}", "<tself>".repeat(70), "</tself>".repeat(70));
     let message = failure(&pso, &body);
-    assert!(message.starts_with("invalid PSO file: tself: tself: "), "{message}");
+    assert!(message.starts_with("invalid PSO file: line 1: tself: tself: "), "{message}");
     assert!(message.ends_with("tself: structures nested too deeply"), "{message}");
 }
 
