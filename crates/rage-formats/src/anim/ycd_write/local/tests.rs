@@ -167,7 +167,7 @@ fn only_the_blocks_with_the_changed_frame_are_new() {
 fn a_curve_that_is_not_read_in_full_stays_or_is_replaced_whole() {
     let res = dictionary(&[100]);
     let curves = |res: &Resource| {
-        let all = stored_channels(res, blocks_of(res)[0]).unwrap();
+        let all = stored_channels(res, blocks_of(res)[0], Layout::Rdr2).unwrap();
         all.into_iter().filter(|c| c.kind == CURVE).collect::<Vec<_>>()
     };
     let new = edited(&res, |a| a.values[1][7][0] = -0.99).unwrap();
@@ -242,7 +242,7 @@ fn a_block_with_a_table_of_values_is_rebuilt() {
     let mut out = Appender { system: template().system };
     let at = out.add(&block);
     let res = Resource { version: 58, system: out.system, graphics: Vec::new() };
-    assert_eq!(stored_channels(&res, at).unwrap(), [indirect]);
+    assert_eq!(stored_channels(&res, at, Layout::Rdr2).unwrap(), [indirect]);
 }
 
 #[test]
@@ -269,7 +269,7 @@ fn a_channel_encoded_anew_keeps_the_proportions_of_a_rotation() {
     let mut own = vec![coarse, steps(0, 1, 100, 0.5), steps(0, 2, 100, 0.5), steps(0, 3, 100, 0.9)];
     own.push(StoredChannel { kind: 8, ..still(0, 2, &[]) });
     let id = block_id(&template(), SYS + 0x300, "body").unwrap();
-    let block = OldBlock { slot: 0, start: 0, frames: 100, channels: own, id, known: true };
+    let block = OldBlock { layout: Layout::Rdr2, slot: 0, start: 0, frames: 100, channels: own, id, known: true };
     let read = |channels: &[StoredChannel], f: usize| {
         let of = |c: usize| channels.iter().find(|s| s.component == c && s.kind != 8).unwrap().values(100).unwrap()[f];
         normalize([of(0), of(1), of(2), of(3)])

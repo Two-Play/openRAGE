@@ -33,7 +33,7 @@ use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use super::clip::{
-    Animation, BoneTrack, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
+    Animation, BoneTrack, Layout, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
 };
 use crate::collision::ybn_write::{Appender, finish_pages};
 
@@ -252,13 +252,13 @@ fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceErro
     if res.u16(at + 0x58)? == 0 {
         return Err(bad(format!("{name}: the template animation has no sequence block")));
     }
-    block_at(res, res.u64(res.u64(at + 0x50)?)?)
+    block_at(res, res.u64(res.u64(at + 0x50)?)?, Layout::Rdr2)
 }
 
 /// What a new block keeps of the block at `old`.
-fn block_at(res: &Resource, old: u64) -> Result<BlockId, ResourceError> {
+fn block_at(res: &Resource, old: u64, layout: Layout) -> Result<BlockId, ResourceError> {
     let id = BlockId { hash: res.u32(old)?, unknown: res.u16(old + 0x14)?, kinds: res.u8(old + 0x1E)? };
-    if usize::from(id.kinds) != KINDS {
+    if layout == Layout::Rdr2 && usize::from(id.kinds) != KINDS {
         return Err(bad("a sequence block with an unknown number of channel kinds"));
     }
     Ok(id)
@@ -272,7 +272,7 @@ fn write_changes(out: &mut Appender, res: &Resource, target: &Target, new: &NewA
     if has_same_frames(&old, new) {
         return put(out, at + 0x28, &new.duration.to_le_bytes());
     }
-    let Some(blocks) = local::changed_blocks(res, at, &old, new)? else {
+    let Some(blocks) = local::changed_blocks(res, at, &old, new, Layout::Rdr2)? else {
         return write_animation(out, res, at, new);
     };
     let mut longest = res.u32(at + 0x48)?;

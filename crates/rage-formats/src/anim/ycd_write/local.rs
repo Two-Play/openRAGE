@@ -3,10 +3,10 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::super::clip::bad;
 use super::super::clip::stored::{StoredChannel, stored_channels};
+use super::super::clip::{Layout, bad};
 use super::block::{
-    BlockId, CACHED_QUATERNION, KINDS, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column, derived,
+    BlockId, CACHED_QUATERNION, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column, derived,
     is_static, normalize, quantized_in, single_float, track_channels,
 };
 use super::{NewAnimation, block_at, track_bits};
@@ -24,6 +24,7 @@ const CURVE: usize = 9;
 
 /// A sequence block of the template with the frames it holds.
 struct OldBlock {
+    layout: Layout,
     /// Where the pointer to it is.
     slot: u64,
     start: usize,
@@ -35,17 +36,18 @@ struct OldBlock {
 }
 
 /// The blocks of the animation at `at`. Neighbours share a frame: the last of one is the first of the next.
-fn old_blocks(res: &Resource, at: u64, old: &NewAnimation) -> Result<Vec<OldBlock>, ResourceError> {
-    let (list, count) = (res.u64(at + 0x50)?, u64::from(res.u16(at + 0x58)?));
+fn old_blocks(res: &Resource, at: u64, old: &NewAnimation, layout: Layout) -> Result<Vec<OldBlock>, ResourceError> {
+    let field = if layout == Layout::GtaV { 0x40 } else { 0x50 };
+    let (list, count) = (res.u64(at + field)?, u64::from(res.u16(at + field + 8)?));
     let mut start = 0;
     let mut out = Vec::new();
     for slot in (0..count).map(|i| list + i * 8) {
         let ptr = res.u64(slot)?;
-        let (id, channels) = (block_at(res, ptr)?, stored_channels(res, ptr)?);
+        let (id, channels) = (block_at(res, ptr, layout)?, stored_channels(res, ptr, layout)?);
         let (frames, size) = (usize::from(res.u16(ptr + 0x16)?), res.u32(ptr + 4)? as usize);
-        let again = assemble(&old.tracks, &channels, frames, &id, KINDS);
+        let again = assemble(&old.tracks, &channels, frames, &id, layout.kinds());
         let known = again.is_ok_and(|b| res.bytes(ptr, 0x20 + size).is_ok_and(|bytes| bytes == b));
-        out.push(OldBlock { slot, start, frames, channels, id, known });
+        out.push(OldBlock { layout, slot, start, frames, channels, id, known });
         start += frames.saturating_sub(1).max(1);
     }
     Ok(out)
@@ -66,6 +68,32 @@ struct Change<'a> {
     old: &'a [Value],
     new: Vec<Value>,
     changed: Vec<bool>,
+    /// The component of a rotation that is derived from the others.
+    derived: usize,
+}
+
+impl Change<'_> {
+    /// The component that is stored as number `stored` of its track.
+    fn place(&self, stored: usize) -> usize {
+        stored + usize::from(stored >= self.derived)
+    }
+}
+
+/// The component derived in a rotation of a block: always w in Red Dead Redemption 2, any of them in GTA V. (One
+/// past the last for a track that has none.)
+fn derived_component(channels: &[&StoredChannel], layout: Layout) -> usize {
+    match channels.iter().find(|c| is_derived(c)) {
+        Some(_) if has_four(channels) => 4,
+        Some(mark) if layout == Layout::GtaV => mark.component,
+        Some(_) => 3,
+        None => 4,
+    }
+}
+
+/// The rotation of unit length whose component `derived` is not negative, as it is read when that one is derived.
+fn with_derived(q: Value, derived: usize) -> Value {
+    let q = normalize(q);
+    if q.get(derived).is_some_and(|&d| d < 0.0) { q.map(|c| -c) } else { q }
 }
 
 fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBlock) -> Change<'a> {
@@ -76,16 +104,18 @@ fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBl
     let changed: Vec<bool> = bits(old).iter().zip(bits(new)).map(|(a, b)| *a != b).collect();
     let rotation = new.tracks[k].format == 1 && !single;
     // (A rotation stored as four floats keeps the sign it is given.)
-    let given = has_four(&block.channels.iter().filter(|c| c.track == k).collect::<Vec<_>>());
+    let channels: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
+    let given = has_four(&channels);
+    let derived = derived_component(&channels, block.layout);
     let old = &old.values[k][range.clone()];
     let value = |(i, &v): (usize, &Value)| match changed[i] {
-        true if rotation && !given => canonical(v),
-        true if rotation => normalize(v),
+        true if rotation && !given && derived > 3 => canonical(v),
+        true if rotation => with_derived(v, derived),
         true => v,
         false => old[i],
     };
     let new = new.values[k][range].iter().enumerate().map(value).collect();
-    Change { old, new, changed }
+    Change { old, new, changed, derived }
 }
 
 fn same_bits(a: &[f32], b: &[f32]) -> bool {
@@ -157,7 +187,8 @@ fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
     if is_derived(stored) {
         return stored.clone();
     }
-    let (old, new) = (column(change.old, stored.component), column(&change.new, stored.component));
+    let place = change.place(stored.component);
+    let (old, new) = (column(change.old, place), column(&change.new, place));
     if same_bits(&old, &new) {
         return stored.clone();
     }
@@ -255,7 +286,7 @@ fn changed_block(old: &NewAnimation, new: &NewAnimation, block: &OldBlock) -> Re
         channels.extend(track(k, new, block, change)?);
     }
     channels.sort_by_key(|c| c.kind);
-    assemble(&new.tracks, &channels, block.frames, &block.id, KINDS).map(Some)
+    assemble(&new.tracks, &channels, block.frames, &block.id, block.layout.kinds()).map(Some)
 }
 
 /// Refuses an animation that cannot be written as a whole without losing a curve.
@@ -279,8 +310,9 @@ pub(super) fn changed_blocks(
     at: u64,
     old: &NewAnimation,
     new: &NewAnimation,
+    layout: Layout,
 ) -> Result<Option<Blocks>, ResourceError> {
-    let blocks = old_blocks(res, at, old)?;
+    let blocks = old_blocks(res, at, old, layout)?;
     let frames = |a: &NewAnimation| a.values.first().map_or(0, Vec::len);
     if frames(old) != frames(new) {
         return check_all(&blocks, old, new).map(|()| None);
