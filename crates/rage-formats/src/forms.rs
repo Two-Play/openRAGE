@@ -169,16 +169,6 @@ impl Format {
     }
 }
 
-/// The name of an XML's root element. The rest of the XML, which can be long, is not looked at.
-pub fn root_element(xml: &str) -> Option<&str> {
-    let mut rest = xml.trim_start_matches('\u{FEFF}').trim_start();
-    while rest.starts_with("<?") || rest.starts_with("<!--") {
-        let end = if rest.starts_with("<?") { "?>" } else { "-->" };
-        rest = rest.split_once(end)?.1.trim_start();
-    }
-    rest.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next()
-}
-
 impl Kind {
     pub const ALL: [Self; 8] = [
         Self::VehicleRecord,
