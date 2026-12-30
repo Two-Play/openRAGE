@@ -20,6 +20,7 @@ use rage_resource::{Resource, ResourceError};
 
 mod packed;
 mod rdr2_animation;
+pub(crate) mod stored;
 
 use packed::packed_float;
 pub(crate) use rdr2_animation::read_animation_rdr2;
