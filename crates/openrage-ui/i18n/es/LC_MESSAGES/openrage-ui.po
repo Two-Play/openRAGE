@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 18:19+0000\n"
+"POT-Creation-Date: 2026-12-30 19:07+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: Spanish\n"
@@ -6447,7 +6447,11 @@ msgid ""
 "Effects can be copied and the values of their curves changed; its textures "
 "are of a layout that is not read. The path of these files is not known, so "
 "the mod loader cannot find them: changes only go into the game's own files."
-msgstr "Los efectos se pueden copiar y los valores de sus curvas cambiar; la estructura de sus texturas no se lee. No se conoce la ruta de estos archivos, así que el cargador de mods no los encuentra: los cambios solo van a los propios archivos del juego."
+msgstr ""
+"Los efectos se pueden copiar y los valores de sus curvas cambiar; la "
+"estructura de sus texturas no se lee. No se conoce la ruta de estos "
+"archivos, así que el cargador de mods no los encuentra: los cambios solo van "
+"a los propios archivos del juego."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:217
 msgid ""
@@ -6549,13 +6553,19 @@ msgid ""
 "Sounds can be replaced, not added; streamed audio (music, long speech) is "
 "only played. The path of these files is not known, so the mod loader cannot "
 "find them: changes only go into the game's own files."
-msgstr "Los sonidos se pueden reemplazar, no añadir; el audio en streaming (música, voces largas) solo se reproduce. No se conoce la ruta de estos archivos, así que el cargador de mods no los encuentra: los cambios solo van a los propios archivos del juego."
+msgstr ""
+"Los sonidos se pueden reemplazar, no añadir; el audio en streaming (música, "
+"voces largas) solo se reproduce. No se conoce la ruta de estos archivos, así "
+"que el cargador de mods no los encuentra: los cambios solo van a los propios "
+"archivos del juego."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:229
 msgid ""
 "The path of most of these files is not known, so the mod loader cannot find "
 "them: their changes only go into the game's own files."
-msgstr "No se conoce la ruta de la mayoría de estos archivos, así que el cargador de mods no los encuentra: sus cambios solo van a los propios archivos del juego."
+msgstr ""
+"No se conoce la ruta de la mayoría de estos archivos, así que el cargador de "
+"mods no los encuentra: sus cambios solo van a los propios archivos del juego."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:230
 msgid ""
@@ -6969,11 +6979,13 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:286
 msgid ""
-"The name says no type; metadata, text, Scaleform movies and videos are "
-"recognised by their contents and shown."
+"Files of a known type are recognised by their contents and listed with its "
+"extension; the contents of these are of no known type, so only their bytes "
+"are shown."
 msgstr ""
-"El nombre no indica el tipo; los metadatos, el texto, las películas "
-"Scaleform y los vídeos se reconocen por su contenido y se muestran."
+"Los archivos de un tipo conocido se reconocen por su contenido y aparecen "
+"con su extensión; el contenido de estos no es de ningún tipo conocido, por "
+"lo que solo se muestran sus bytes."
 
 #. Why a format is not offered.
 #: crates/openrage-ui/ui/components/file_texts.slint:288
@@ -7627,10 +7639,3 @@ msgstr "No mostrar más recorridos"
 #: crates/openrage-ui/ui/components/tour.slint:320
 msgid "Done"
 msgstr "Listo"
-
-#~ msgid ""
-#~ "Sounds can be replaced, not added; streamed audio (music, long speech) is "
-#~ "only played."
-#~ msgstr ""
-#~ "Los sonidos se pueden reemplazar, no añadir; el audio en streaming "
-#~ "(música, voces largas) solo se reproduce."

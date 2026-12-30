@@ -127,7 +127,8 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations"])]
         meta: bool,
         /// Instead of archives, convert every text table (.gxt2, .nametable) and streaming list (.srl) to text and back,
-        /// checking that the result is identical.
+        /// checking that the result is identical (or says the same, for a .gxt2 whose labels
+        /// are in another order).
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta"])]
         text: bool,
         /// Instead of archives, parse every particle dictionary (.ypt): effects, textures and models.

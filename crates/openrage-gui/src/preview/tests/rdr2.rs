@@ -169,3 +169,33 @@ fn a_movie_without_an_extension_is_recognised_by_its_content() {
         assert!(shown.iter().any(|(k, _)| known.contains(k)), "{name}: {shown:?}");
     }
 }
+
+#[test]
+fn a_file_of_which_only_the_hash_is_known_is_what_its_contents_say() {
+    use openrage_app::formats;
+    let picture = rage_formats::png(3, 2, &[9; 24]).expect("encoded");
+    let cases: [(&[u8], &str); 5] = [
+        (b"<a>1</a>", "xml"),
+        (b"shader a\r\n", "sps"),
+        (b"1 2 3\r\n", "txt"),
+        (&picture, "png"),
+        (b"\x01\x02\x03", ""),
+    ];
+    for (data, extension) in cases {
+        let dir = Scratch::new("rdr2-by-content");
+        let path = dir.write("a.rpf", &empty_archive());
+        let mut editor = Rpf8Editor::open(&path, None, None).expect("opens");
+        editor.set("hash/0004C7B9", data.to_vec()).expect("added");
+        editor.commit(&mut |_| Ok(())).expect("written");
+        let rpf = Arc::new(Rpf8::open_with_keys(&path, None).expect("opens"));
+        let name = rpf.entry_name(0);
+        assert_eq!(name.trim_start_matches("hash/0004C7B9").trim_start_matches('.'), extension);
+        let (meta, body, image) = load_preview(PreviewSource::Rpf8(rpf, 0), None);
+        assert_eq!(image.is_some(), extension == "png", "{name}: {meta:?}");
+        // The menu and the editors go by the name.
+        let row = formats::of(Game::Rdr2, &name).expect("a row for every file");
+        let text = matches!(extension, "xml" | "sps" | "txt");
+        assert_eq!(row.preview == formats::Preview::Text, text, "{name}");
+        assert_eq!(body.as_bytes() == data, text, "{name}: {body}");
+    }
+}

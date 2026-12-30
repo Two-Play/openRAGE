@@ -71,7 +71,8 @@ pub struct Rpf8Editor {
     changed: bool,
 }
 
-/// Parses `hash/XXXXXXXX[.ext]`, the name of an entry whose path is unknown.
+/// Parses `hash/XXXXXXXX[.ext]`, the name of an entry whose path is unknown. An extension that archives do not store is
+/// one that the reader gave the file for its contents: the entry has none.
 fn hash_name(path: &str, platform: char) -> Option<(u32, Option<u8>)> {
     let rest = path.strip_prefix("hash/")?;
     let (hex, ext) = match rest.split_once('.') {
@@ -82,10 +83,7 @@ fn hash_name(path: &str, platform: char) -> Option<(u32, Option<u8>)> {
         return None;
     }
     let hash = u32::from_str_radix(hex, 16).ok()?;
-    let ext = match ext {
-        Some(e) => Some(crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform)?),
-        None => None,
-    };
+    let ext = ext.map(|e| crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform).unwrap_or(0xFF));
     Some((hash, ext))
 }
 
@@ -154,8 +152,7 @@ impl Rpf8Editor {
         if let Some(i) = self.slots.iter().position(|s| self.name_of(s).eq_ignore_ascii_case(&path)) {
             return Some(i);
         }
-        // Entries the reader shows under `hash/` with an extension of its
-        // own choosing (audio containers): match by hash alone.
+        // Whatever extension the reader showed it with.
         if let Some((hash, ext)) = hash_name(&path, self.platform()) {
             return self
                 .slots

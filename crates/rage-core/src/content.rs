@@ -22,7 +22,7 @@ const STARTS: [(&[u8], &str); 14] = [
 ];
 
 /// How much of a file has to be text for it to be one.
-const LOOKED_AT: usize = 4096;
+pub const LOOKED_AT: usize = 4096;
 
 /// The extension a file with this content has; `None` if it is not known.
 pub fn extension(data: &[u8]) -> Option<&'static str> {
@@ -30,7 +30,7 @@ pub fn extension(data: &[u8]) -> Option<&'static str> {
     known.or_else(|| text_extension(data))
 }
 
-/// `xml` or `txt` if this is text.
+/// `xml`, `sps` (a shader preset, which starts by naming its shader) or `txt` if this is text.
 fn text_extension(data: &[u8]) -> Option<&'static str> {
     let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
     let start = &data[..data.len().min(LOOKED_AT)];
@@ -41,7 +41,12 @@ fn text_extension(data: &[u8]) -> Option<&'static str> {
     if start.is_empty() || control || others * 10 > start.len() {
         return None;
     }
-    Some(if start.trim_ascii_start().starts_with(b"<") { "xml" } else { "txt" })
+    let start = start.trim_ascii_start();
+    Some(match start {
+        [b'<', ..] => "xml",
+        _ if start.starts_with(b"shader ") => "sps",
+        _ => "txt",
+    })
 }
 
 /// `name` with the extension its content gives it, if it has none itself.
@@ -66,7 +71,8 @@ mod tests {
             (b"MoVE\x0B\x00\x00\x00", Some("mrf")),
             (b"\xEF\xBB\xBF<?xml version=\"1.0\"?>", Some("xml")),
             (b"\r\n <a/>", Some("xml")),
-            (b"shader vehicle_generic\r\n", Some("txt")),
+            (b"shader vehicle_generic\r\n", Some("sps")),
+            (b"shaders of the game", Some("txt")),
             ("Zürich, a text with an umlaut".as_bytes(), Some("txt")),
             (b"vkp2\xC5\x00\x00\x00", None),
             (b"\x0E\x00\x00\x00,\x16", None),

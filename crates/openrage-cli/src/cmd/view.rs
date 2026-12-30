@@ -968,10 +968,6 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
         if form == openrage_app::gta4::TextForm::AudioConfig && rage_formats::audio::rel::Rel::parse(&data).is_ok() {
             bail!("{path} is audio data of GTA V: `openrage xml` shows it, `openrage import-xml` puts it back");
         }
-        // The names in GTA V's streaming lists are those of its models.
-        if form == openrage_app::gta4::TextForm::Streaming {
-            register_names(game_dir);
-        }
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
     }

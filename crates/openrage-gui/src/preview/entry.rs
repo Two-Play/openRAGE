@@ -204,8 +204,14 @@ pub(super) fn gta4_text_form(
     i: rage_rpf::Gta4EntryId,
     form: openrage_app::gta4::TextForm,
 ) -> (Meta, String) {
-    let converted = a.read(i).map_err(anyhow::Error::from).and_then(|d| form.to_text(None, &d));
+    let game = with_names(form).then(|| openrage_app::gta4::game_folder(a.path())).flatten();
+    let converted = a.read(i).map_err(anyhow::Error::from).and_then(|d| form.to_text(game.as_deref(), &d));
     super::text_form_preview(form, converted)
+}
+
+/// Whether the text consists of names the file has only the hashes of.
+pub(super) fn with_names(form: openrage_app::gta4::TextForm) -> bool {
+    form == openrage_app::gta4::TextForm::Streaming
 }
 
 /// The facts of a Scaleform movie or a video.

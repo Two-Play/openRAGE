@@ -185,6 +185,10 @@ impl TextForm {
                 }
                 let (steps, order) = srl::parse(data)?;
                 let index = game.filter(|_| order == srl::Order::Little).map(super::texture_index);
+                // (The names in GTA V's lists are those of its models.)
+                if let Some(game) = game.filter(|_| order == srl::Order::Big) {
+                    crate::world::register_names(game);
+                }
                 let text = srl::to_text(&steps, |h| match order {
                     srl::Order::Little => index.as_ref().and_then(|i| i.model_name(h)),
                     srl::Order::Big => Some(rage_formats::names::value(h)).filter(|n| is_one_name(n, h)),

@@ -27,9 +27,12 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
 
+use rage_core::content;
 use rage_core::hash::joaat;
+use rayon::prelude::*;
 
 use crate::RpfError;
 
@@ -269,12 +272,21 @@ impl Entry {
         self.is_resource.then_some(((self.size_or_flags as u32 & 0xF) << 4) | ((self.size_or_flags >> 32) as u32 & 0xF))
     }
 
-    /// The entry's name: its path when known, else `hash/XXXXXXXX.ext`.
+    /// The entry's name: its path when known, else `hash/XXXXXXXX.ext`. Some name tables leave out the extension that
+    /// the entry has.
     pub fn display_name(&self, platform: char) -> String {
-        if let Some(p) = &self.path {
-            return p.clone();
+        let Some(path) = &self.path else { return self.unnamed(platform) };
+        match extension(self.ext_id, platform) {
+            Some(ext) if !path.rsplit_once('.').is_some_and(|(_, own)| own.eq_ignore_ascii_case(&ext)) => {
+                format!("{path}.{ext}")
+            }
+            _ => path.clone(),
         }
-        self.unnamed(platform)
+    }
+
+    /// Whether neither a name nor the entry itself says what the file is.
+    fn is_of_unknown_type(&self) -> bool {
+        self.path.is_none() && self.ext_id == 0xFF && !self.is_resource
     }
 
     /// What it is called while its path is not known.
@@ -368,6 +380,17 @@ pub struct Rpf8 {
     names: Option<Arc<crate::rpf8::names::NameIndex>>,
     /// 0 for a file on disk, 1 for an archive inside it, and so on.
     depth: u8,
+    /// When the file was written that the archive lies in.
+    written: Option<SystemTime>,
+}
+
+/// An entry of an archive as it was at a time: the file and when it was written, and the offset and size of its data.
+type Place = (PathBuf, Option<SystemTime>, u64, u64);
+
+/// The extensions that the contents of entries gave them. An archive is opened anew for nearly everything.
+fn known_types() -> &'static Mutex<HashMap<Place, Option<&'static str>>> {
+    static KNOWN: OnceLock<Mutex<HashMap<Place, Option<&'static str>>>> = OnceLock::new();
+    KNOWN.get_or_init(Default::default)
 }
 
 impl Rpf8 {
@@ -427,15 +450,34 @@ impl Rpf8 {
         File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && Header::parse(&head).is_some()
     }
 
-    /// The display name of entry `i`: its path when known, else `hash/XXXXXXXX.ext`.
+    /// The display name of entry `i`: its path when known, else `hash/XXXXXXXX.ext`. Where the archive has no
+    /// extension for it either, the contents say it ([`content::extension`]), if they are certain.
     pub fn entry_name(&self, i: usize) -> String {
         let Some(e) = self.entries.as_ref().and_then(|e| e.get(i)) else { return String::new() };
         // The audio archives' files have no extension of their own (their
         // hash covers the whole path): they are audio containers.
-        if e.path.is_none() && e.ext_id == 0xFF && !e.is_resource && self.is_audio_archive() {
-            return format!("hash/{:08X}.awc", e.hash);
+        if e.is_of_unknown_type() {
+            let extension = if self.is_audio_archive() { Some("awc") } else { self.type_by_content(e) };
+            if let Some(extension) = extension {
+                return format!("hash/{:08X}.{extension}", e.hash);
+            }
         }
         e.display_name(self.header.platform)
+    }
+
+    /// The extension that the start of an entry's data gives it.
+    fn type_by_content(&self, e: &Entry) -> Option<&'static str> {
+        let place = (self.path.clone(), self.written, self.base + e.offset, e.size_on_disk);
+        let known = || known_types().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known().get(&place) {
+            return *found;
+        }
+        // (An error may be gone the next time: keys can be set up later.)
+        let start = self.read_start(e, content::LOOKED_AT).ok()?;
+        // Archives have an extension of their own; the reader goes by that.
+        let found = content::extension(&start).filter(|extension| *extension != "rpf");
+        known().insert(place, found);
+        found
     }
 
     /// Whether this is one of the game's sound archives (`x64/audio/…`).
@@ -448,13 +490,25 @@ impl Rpf8 {
     /// hash, and one kept as `hash/…` still does when the name has become known.
     pub fn find(&self, path: &str) -> Option<usize> {
         let entries = self.entries.as_ref()?;
-        let by_hash = || entries.iter().position(|e| e.unnamed(self.header.platform).eq_ignore_ascii_case(path));
-        let named = (0..entries.len()).find(|&i| self.entry_name(i).eq_ignore_ascii_case(path));
-        if named.is_some() || path.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("hash/")) {
-            return named.or_else(by_hash);
+        let platform = self.header.platform;
+        if let Some(name) = path.get(..5).filter(|p| p.eq_ignore_ascii_case("hash/")).map(|_| &path[5..]) {
+            // With the extension its contents give it, or gave it before it was changed, or without one.
+            let (stem, extension) = name.split_once('.').map_or((name, None), |(stem, ext)| (stem, Some(ext)));
+            let hash = u32::from_str_radix(stem, 16).ok().filter(|_| stem.len() == 8);
+            let id = extension.map_or(0xFF, |ext| extension_id(&ext.to_ascii_lowercase(), platform).unwrap_or(0xFF));
+            let of = |id: u8| entries.iter().position(|e| Some(e.hash) == hash && e.ext_id == id);
+            let named = || entries.iter().position(|e| e.path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(path)));
+            return of(id).or_else(|| of(0xFF)).or_else(named);
         }
-        let (hash, ext) = path_hash(path, self.header.platform);
-        entries.iter().position(|e| e.hash == hash && e.ext_id == ext)
+        // (The name table may have it without its extension.)
+        let named = |e: &Entry| {
+            let own = e.path.as_deref();
+            own.is_some_and(|p| p.eq_ignore_ascii_case(path) || e.display_name(platform).eq_ignore_ascii_case(path))
+        };
+        entries.iter().position(named).or_else(|| {
+            let (hash, ext) = path_hash(path, platform);
+            entries.iter().position(|e| e.hash == hash && e.ext_id == ext)
+        })
     }
 
     /// The path of entry `i` as it is shown now, from one (`vpath`, through the archives) that led to it: a place
@@ -469,9 +523,7 @@ impl Rpf8 {
     /// directories of its own; they come from the entries' paths.
     pub fn is_dir(&self, dir: &str) -> bool {
         let prefix = format!("{}/", dir.to_ascii_lowercase());
-        dir.is_empty()
-            || (0..self.entries.as_ref().map_or(0, Vec::len))
-                .any(|i| self.entry_name(i).to_ascii_lowercase().starts_with(&prefix))
+        dir.is_empty() || self.entries.iter().flatten().any(|e| self.is_below(e, &prefix))
     }
 
     /// The folders and files directly in `dir` ("" for the top): folder names,
@@ -480,8 +532,8 @@ impl Rpf8 {
         let prefix = if dir.is_empty() { String::new() } else { format!("{}/", dir.to_ascii_lowercase()) };
         let mut dirs: Vec<String> = Vec::new();
         let mut files = Vec::new();
-        for i in 0..self.entries.as_ref().map_or(0, Vec::len) {
-            let name = self.entry_name(i);
+        for (i, entry) in self.entries.iter().flatten().enumerate() {
+            let name = entry.display_name(self.header.platform);
             let Some(rest) = name.to_ascii_lowercase().strip_prefix(&prefix).map(str::to_owned) else { continue };
             match rest.split_once('/') {
                 Some((first, _)) => {
@@ -494,8 +546,16 @@ impl Rpf8 {
             }
         }
         dirs.sort();
-        files.sort_by_key(|&i| self.entry_name(i).to_ascii_lowercase());
-        (dirs, files)
+        // (Their names may take a look into each of them.)
+        let mut named: Vec<(String, usize)> =
+            files.into_par_iter().map(|i| (self.entry_name(i).to_ascii_lowercase(), i)).collect();
+        named.sort();
+        (dirs, named.into_iter().map(|(_, i)| i).collect())
+    }
+
+    /// Whether an entry is in the folder `prefix` (in small letters, with its slash).
+    fn is_below(&self, entry: &Entry, prefix: &str) -> bool {
+        entry.display_name(self.header.platform).to_ascii_lowercase().starts_with(prefix)
     }
 
     /// Opens an archive, decrypting its entry table when the keys have the one it needs.
@@ -532,9 +592,11 @@ impl Rpf8 {
     /// archives opened afterwards get the names too.
     pub fn set_names(&mut self, names: Arc<crate::rpf8::names::NameIndex>) {
         let platform = self.header.platform;
+        let audio = self.is_audio_archive();
         if let Some(entries) = &mut self.entries {
             for e in entries.iter_mut().filter(|e| e.path.is_none()) {
-                e.path = names.name_for(e, platform);
+                // (A name of something else than the audio containers there are is a chance match.)
+                e.path = names.name_for(e, platform).filter(|n| !audio || e.ext_id != 0xFF || n.ends_with(".awc"));
             }
         }
         self.names = Some(names);
@@ -548,6 +610,7 @@ impl Rpf8 {
         keys: Option<Arc<Rdr2Keys>>,
     ) -> Result<Rpf8, RpfError> {
         let mut f = File::open(path)?;
+        let written = f.metadata()?.modified().ok();
         let header = read_header(&mut f, base, &name)?;
         let table_end = HEADER_LEN + SIGNATURE_LEN + u64::from(header.entry_count) * ENTRY_LEN as u64;
         if table_end > size || u64::from(header.names_length) > size {
@@ -560,7 +623,18 @@ impl Rpf8 {
             let src = TableSource { base, size, name: &name, header: &header };
             Some(src.read_entries(&mut f, table_key.zip(keys.as_deref()))?)
         };
-        Ok(Rpf8 { path: path.to_path_buf(), base, display: name, header, size, entries, keys, names: None, depth: 0 })
+        Ok(Rpf8 {
+            path: path.to_path_buf(),
+            base,
+            display: name,
+            header,
+            size,
+            entries,
+            keys,
+            names: None,
+            depth: 0,
+            written,
+        })
     }
 
     pub fn header(&self) -> Header {

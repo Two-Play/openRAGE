@@ -364,6 +364,8 @@ fn the_reason_fits_the_file() {
     assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
     let order = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps";
     assert_eq!(why(Game::Gta6, "a.#dr", &[Obj], Gltf), Some((true, order)));
+    let kinds = |ext: &str| [Game::Gta4, Game::Rdr2].map(|game| super::of(game, ext).map(|r| r.kind.name));
+    assert_eq!((kinds("a.sps")[0], kinds("a.bik")[0]), (kinds("a.sps")[1], kinds("a.bik")[1]));
     let shapes = "New shapes cannot be written into the collision dictionaries of this game";
     assert_eq!([Gltf, Obj].map(|f| why(gta5, "a.ybd", &[Xml], f)), [Some((true, shapes)); 2]);
     let plain = "The file is text already: edit it, or extract it as it is";

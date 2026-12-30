@@ -495,10 +495,9 @@ pub static TABLE: &[Row] = &[
         .export(&[Text])
         .import(&[Text])
         .limit("Entries and names can be changed by exporting and importing the text; most of their values are only numbers there, as their meaning is not known."),
-    row(RDR2, &["sps"], &AUDIO).limit(NOT_READ_YET),
     row(GTA5, &["nametable"], &NAME_TABLE).as_text(),
     // Video.
-    row(GTA4.and(GTA5), &["bik"], &VIDEO).shown(Preview::Video).limit(NO_VIDEO_WRITER),
+    row(GTA4.and(NEWER), &["bik"], &VIDEO).shown(Preview::Video).limit(NO_VIDEO_WRITER),
     row(RDR2.and(GTA6), &["bk2"], &VIDEO).shown(Preview::Video).limit(NO_VIDEO_WRITER),
     row(NEWER.and(GTA6), &["gfx"], &MOVIE)
         .shown(Preview::Contents)
@@ -526,7 +525,7 @@ pub static TABLE: &[Row] = &[
     // Shaders.
     row(GTA4.and(GTA5), &["fxc"], &SHADER).limit(SHADERS),
     row(RDR2, &["fxdb"], &SHADER).limit(SHADERS),
-    row(GTA4.and(GTA5), &["sps"], &SHADER_PRESET).text(),
+    row(GTA4.and(NEWER), &["sps"], &SHADER_PRESET).text(),
     row(GTA6, &["sps1"], &SHADER_PRESETS).limit(NOT_READ_YET),
     row(GTA4, &["dcl"], &VERTEX_LAYOUT).text(),
     // Other data.
@@ -536,7 +535,7 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["dat"], &DATA).text().limit("Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown."),
     row(NEWER.and(GTA6), &["dat"], &DATA).text().limit("Files that are text can be edited; of the others only the bytes are shown."),
     row(RDR2, &[""], &UNKNOWN)
-        .limit("The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown."),
+        .limit("Files of a known type are recognised by their contents and listed with its extension; the contents of these are of no known type, so only their bytes are shown."),
     row(GTA5.and(GTA6), &[""], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["bin"], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["#datb", "#asd"], &UNKNOWN).limit(TOO_FEW),

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 18:19+0000\n"
+"POT-Creation-Date: 2026-12-30 19:07+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -6481,7 +6481,11 @@ msgid ""
 "Effects can be copied and the values of their curves changed; its textures "
 "are of a layout that is not read. The path of these files is not known, so "
 "the mod loader cannot find them: changes only go into the game's own files."
-msgstr "Effekte lassen sich kopieren und die Werte ihrer Kurven ändern; der Aufbau der Texturen wird nicht gelesen. Der Pfad dieser Dateien ist nicht bekannt, der Mod-Loader findet sie also nicht: Änderungen gehen nur in die Spieldateien selbst."
+msgstr ""
+"Effekte lassen sich kopieren und die Werte ihrer Kurven ändern; der Aufbau "
+"der Texturen wird nicht gelesen. Der Pfad dieser Dateien ist nicht bekannt, "
+"der Mod-Loader findet sie also nicht: Änderungen gehen nur in die "
+"Spieldateien selbst."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:217
 msgid ""
@@ -6583,13 +6587,19 @@ msgid ""
 "Sounds can be replaced, not added; streamed audio (music, long speech) is "
 "only played. The path of these files is not known, so the mod loader cannot "
 "find them: changes only go into the game's own files."
-msgstr "Sounds lassen sich ersetzen, nicht hinzufügen; gestreamtes Audio (Musik, lange Sprache) wird nur abgespielt. Der Pfad dieser Dateien ist nicht bekannt, der Mod-Loader findet sie also nicht: Änderungen gehen nur in die Spieldateien selbst."
+msgstr ""
+"Sounds lassen sich ersetzen, nicht hinzufügen; gestreamtes Audio (Musik, "
+"lange Sprache) wird nur abgespielt. Der Pfad dieser Dateien ist nicht "
+"bekannt, der Mod-Loader findet sie also nicht: Änderungen gehen nur in die "
+"Spieldateien selbst."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:229
 msgid ""
 "The path of most of these files is not known, so the mod loader cannot find "
 "them: their changes only go into the game's own files."
-msgstr "Der Pfad der meisten dieser Dateien ist nicht bekannt, der Mod-Loader findet sie also nicht: ihre Änderungen gehen nur in die Spieldateien selbst."
+msgstr ""
+"Der Pfad der meisten dieser Dateien ist nicht bekannt, der Mod-Loader findet "
+"sie also nicht: ihre Änderungen gehen nur in die Spieldateien selbst."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:230
 msgid ""
@@ -7014,11 +7024,13 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:286
 msgid ""
-"The name says no type; metadata, text, Scaleform movies and videos are "
-"recognised by their contents and shown."
+"Files of a known type are recognised by their contents and listed with its "
+"extension; the contents of these are of no known type, so only their bytes "
+"are shown."
 msgstr ""
-"Der Name nennt keinen Typ; Metadaten, Text, Scaleform-Filme und Videos "
-"werden am Inhalt erkannt und angezeigt."
+"Dateien eines bekannten Typs werden am Inhalt erkannt und mit dessen Endung "
+"aufgeführt; der Inhalt dieser hier gehört zu keinem bekannten Typ, daher "
+"werden nur ihre Bytes angezeigt."
 
 #. Why a format is not offered.
 #: crates/openrage-ui/ui/components/file_texts.slint:288
@@ -7669,10 +7681,3 @@ msgstr "Keine Touren mehr zeigen"
 #: crates/openrage-ui/ui/components/tour.slint:320
 msgid "Done"
 msgstr "Fertig"
-
-#~ msgid ""
-#~ "Sounds can be replaced, not added; streamed audio (music, long speech) is "
-#~ "only played."
-#~ msgstr ""
-#~ "Sounds lassen sich ersetzen, nicht hinzufügen; gestreamtes Audio (Musik, "
-#~ "lange Sprache) wird nur abgespielt."

@@ -57,6 +57,8 @@ disk.
 | Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
 | Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: GUI, CLI `xml` | yes: GUI (Edit as XML), CLI `xml --set` | XML (GUI Import XML…, CLI) | no |
 | Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`, points added and removed too | XML (GUI Import XML…, CLI) | no |
+| Text `.xml`, `.meta`, `.txt`, shader presets `.sps` | yes: GUI, CLI (`extract`) | yes: GUI | the whole file (GUI, CLI `put`) | – |
+| Files of which only the hash of the name is known | listed as `hash/XXXXXXXX` with the extension their contents give them, and handled like other files of that type; those of no known type as files only | as their type; not in `lml/replace` if the file lies directly in one of the game's archives, as the loader needs its path | as their type | – |
 | Scripts `.ysc` and the rest | as files only | no | no | no |
 
 ## Tried in the game

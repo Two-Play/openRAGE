@@ -504,7 +504,8 @@ fn index_state_of(index: &rage_index::Index) -> IndexState {
 /// The index and its state when its names were last made known.
 static NAMES_FROM: std::sync::Mutex<Option<(PathBuf, IndexState)>> = std::sync::Mutex::new(None);
 
-fn register_names(game_dir: &Path) {
+/// Makes the names of the game's index known, if there is one.
+pub fn register_names(game_dir: &Path) {
     // Archetype names are hashes in the files; the index knows the names.
     if let Some(Ok(index)) = crate::index_path(game_dir).filter(|p| p.exists()).map(|p| rage_index::Index::open(&p)) {
         register_names_from(&index);
