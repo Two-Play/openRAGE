@@ -10,11 +10,14 @@
 pub mod anim;
 pub mod audio;
 pub mod collision;
+pub use rage_core::content;
+pub mod forms;
 pub mod math;
 pub mod meta;
 pub mod model;
 pub mod openformats;
 pub mod script;
+pub mod sheet;
 pub mod text;
 pub mod texture;
 pub mod video;
@@ -22,16 +25,21 @@ pub mod world;
 
 // The modules were all at the top before they were grouped by kind; these
 // keep `rage_formats::drawable` and the like working.
-pub use anim::{clip, clip6, expression, motion6, wad, wad_write, ycd_write};
-pub use audio::{awc, ivaud, oac, wav};
-pub use collision::{bn6, wbn, wbn_write, ybn, ybn_write};
+pub use anim::{clip, clip6, expression, motion6, wad, wad_write, wbs, ycd_write};
+pub use audio::{awc, ivaud, ivconf, oac, wav};
+pub use collision::{bn6, wbn, wbn_write, ybd, ybn, ybn_write};
 pub use meta::{names, psin, pso, rbf, xml};
-pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write, ydr_xml};
+pub use model::{
+    drawable, drawable6, geometry, gltf, materials, model_textures, shaders, wdr, wdr_write, ydr_write, ydr_xml,
+};
 pub use script::{sco, script6, ysc};
-pub use text::{gxt, gxt2, ldb, ldb_write};
-pub use texture::{alias, bc7, bcpack, dds, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
+pub use text::{gxt, gxt2, ldb, ldb_write, whm};
+pub use texture::{alias, bc7, bcpack, dds, embed_rdr2, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
 pub use video::{bink, media};
-pub use world::{hmap, msk, nod, paths, pt6, wnv, wpfl, wpl, ypt, ypt_edit, ypt_model, ypt_script, ypt_sim};
+pub use world::{
+    carrec, controls, hmap, msk, nod, paths, pt6, srl, wnv, wpfl, wpl, ynd, ynv, ypt, ypt_edit, ypt_model, ypt_script,
+    ypt_sim, yvr, ywr,
+};
 
 /// Encodes RGBA8 pixels as a PNG file.
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ::png::EncodingError> {

@@ -527,6 +527,24 @@ pub fn best_clip(clips: &[(String, HashSet<u16>)], skeleton: &HashSet<u16>, mode
         .map_or(0, |(i, _)| i)
 }
 
+/// As [`best_clip`] for a dictionary of GTA VI, which names bones by hash and a prop's clip like the
+/// prop: the clip named after the model if it moves some of its bones, then the one that moves most.
+/// `None` for the dictionaries of other games.
+pub fn best_clip_by_hash(dict: &ClipDictionary, skeleton: &drawable::Skeleton, model: &str) -> Option<usize> {
+    let hashed = dict.animations.iter().flat_map(|a| &a.tracks).any(|t| t.bone_hash != 0);
+    let bones: HashSet<u32> = skeleton.bones.iter().map(|b| rage_core::hash::joaat(&b.name)).collect();
+    let model = model_stem(model);
+    let clips = dict.clips.iter().enumerate().filter(|_| hashed);
+    clips
+        .max_by_key(|(i, clip)| {
+            let tracks = clip.parts.first().and_then(|p| dict.animations.get(p.animation)).map(|a| a.tracks.iter());
+            let moved: HashSet<u32> = tracks.into_iter().flatten().map(|t| t.bone_hash).collect();
+            let hits = moved.intersection(&bones).count();
+            (hits > 0 && clip.name.eq_ignore_ascii_case(&model), hits, std::cmp::Reverse(*i))
+        })
+        .map(|(i, _)| i)
+}
+
 /// The bone tags of a model's skeleton (cached). Pedestrian drawable
 /// dictionaries take the skeleton from the fragment next to them.
 pub fn skeleton_tags(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Option<Arc<HashSet<u16>>> {

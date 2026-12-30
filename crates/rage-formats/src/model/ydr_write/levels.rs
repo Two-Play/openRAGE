@@ -9,6 +9,8 @@
 //!   (one bit each, low byte) and the render masks of its models together
 //!   (second byte); a bucket that is missing there is not drawn.
 
+use std::collections::BTreeMap;
+
 use rage_resource::builder::BlockId;
 use rage_resource::{Resource, ResourceError};
 
@@ -39,18 +41,14 @@ pub(super) struct WrittenModel {
 }
 
 /// The meshes of a level by model, in the order of their numbers; those
-/// without a model are one of their own.
-pub(super) fn by_model(meshes: &[NewMesh]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<(Option<u16>, Vec<usize>)> = Vec::new();
+/// without a model are one of their own, or two where only some of them are `skinned`.
+pub(super) fn by_model(meshes: &[NewMesh], skinned: impl Fn(&NewMesh) -> bool) -> Vec<Vec<usize>> {
+    let mut groups: BTreeMap<(Option<u16>, bool), Vec<usize>> = BTreeMap::new();
     for (i, m) in meshes.iter().enumerate() {
-        let key = m.model.map(|k| k.index);
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, g)) => g.push(i),
-            None => groups.push((key, vec![i])),
-        }
+        let key = (m.model.map(|k| k.index), m.model.is_none() && skinned(m));
+        groups.entry(key).or_default().push(i);
     }
-    groups.sort_by_key(|(k, _)| *k);
-    groups.into_iter().map(|(_, g)| g).collect()
+    groups.into_values().collect()
 }
 
 /// Writes what a model says about its meshes into its structure.

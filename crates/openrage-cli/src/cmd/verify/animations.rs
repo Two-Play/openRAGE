@@ -142,6 +142,9 @@ check_stats! {
         anims: usize,
         mismatch: usize,
         bad: usize,
+        partly: usize,
+        full: usize,
+        joined: usize,
     }
 }
 
@@ -199,6 +202,45 @@ pub(crate) fn cmd_verify_animations(game_dir: &Path, within: &str, keys: Option<
         t.anims,
         t.mismatch,
         t.bad,
+        errors.len(),
+        started.elapsed().as_secs_f32()
+    );
+    fail_on_errors(&errors)
+}
+
+/// Writes a clip dictionary anew from its XML, in memory.
+fn check_ycd_writer(a: &Rpf7, id: EntryId, p: &str, s: &mut AnimStats) {
+    let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = a.entry(id).kind else { return };
+    s.files += 1;
+    let checked = a.read_resource(id).map_err(|e| e.to_string()).and_then(|r| {
+        rage_formats::ycd_write::gta5::check(&r, (system_flags, graphics_flags)).map_err(|e| e.to_string())
+    });
+    match checked {
+        Ok(c) => {
+            s.anims += c.animations;
+            s.partly += usize::from(!c.all && c.animations > 0);
+            s.full += usize::from(!c.all && c.animations == 0);
+            s.joined += usize::from(c.joined);
+        }
+        Err(e) => s.errors.push(format!("{p}: {e}")),
+    }
+}
+
+/// `verify --animations --rebuild`: every GTA V clip dictionary through its XML.
+pub(crate) fn cmd_verify_animations_rebuild(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    let starts = archive_roots(game_dir, within, keys)?;
+    let started = Instant::now();
+    let is_ycd = |e: &rage_rpf::Entry| has_extension(&e.name, &[".ycd"]) && e.resource_version().is_some();
+    let (t, errors): (AnimStats, _) = check_entries(&starts, is_ycd, check_ycd_writer);
+    print_failures(&errors, 40);
+    outln!(
+        "{} clip dictionaries unchanged by their XML, {} animations written anew (in {} files only the first, as not all \
+         fit at once; none in {}, which are full; in {} the last pages were joined); {} errors ({:.1}s)",
+        t.files - errors.len().min(t.files),
+        t.anims,
+        t.partly,
+        t.full,
+        t.joined,
         errors.len(),
         started.elapsed().as_secs_f32()
     );

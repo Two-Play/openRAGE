@@ -75,6 +75,9 @@ pub(crate) fn ask(ui: &AppWindow) {
         ui.set_status("Nothing on disk to move to the trash.".into());
         return;
     }
+    if let Some(reason) = t.paths.iter().find_map(|p| disk_edit::locked(p)) {
+        return show_error(ui, reason);
+    }
     ui.set_trash_count(t.names.len() as i32);
     ui.set_trash_names(t.names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n").into());
     ui.set_trash_more(t.names.len().saturating_sub(SHOWN) as i32);

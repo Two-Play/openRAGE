@@ -16,12 +16,12 @@ import { Dropdown } from "components/dropdowns.slint";
 // The component library (components/, see its README.md), for the windows to import from here.
 export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs, Segment, ToggleRow, Slider, Reveal, Dropdown }
 
-// A value in an info table: selectable and copyable (Ctrl+C), and wrapped
-// anywhere so long names without spaces stay inside the table.
+// A value in an info table: selectable and copyable (Ctrl+C), wrapped between
+// words, and inside names that are longer than the table is wide.
 export component InfoValue inherits TextInput {
     read-only: true;
     single-line: false;
-    wrap: char-wrap;
+    wrap: word-wrap;
     text-cursor-width: 0px;
     selection-background-color: Theme.accent.with-alpha(0.35);
     selection-foreground-color: self.color;
@@ -686,6 +686,8 @@ export component UnlockDialog inherits Dialog {
     in property <bool> can-choose;
     /// Changes go into the game's own files (originals kept).
     in property <bool> in-game;
+    /// GTA VI: changed files are kept one by one, archives are never copied.
+    in property <bool> single-files;
     property <bool> advanced;
     callback choose(bool);
     callback confirm();
@@ -745,14 +747,16 @@ export component UnlockDialog inherits Dialog {
                 Text {
                     wrap: word-wrap;
                     color: Theme.text-muted;
-                    text: root.in-game
+                    text: root.single-files
+                        ? "• " + @tr("Changed files are kept one by one in the {} folder and only shown in OpenRAGE: no mod loader for this game is known.", root.folder)
+                        : root.in-game
                         ? @tr("• Changes go into the game's own files. The original of each file is kept first and can be put back from History.")
                         : @tr("• Game archives stay untouched: an archive is copied to the {} folder before its first change. Files lying loose in the game folder are changed directly.", root.folder);
                 }
                 Text {
                     wrap: word-wrap;
                     color: Theme.text-muted;
-                    text: @tr("• Changes to files are recorded in History and can be undone. Renaming, new folders and moving to the trash on disk are not.");
+                    text: @tr("• Changes to files are recorded in History and can be undone. Moving to the trash on disk is not.");
                 }
                 if root.can-choose && !root.in-game && !root.advanced: HorizontalLayout {
                     alignment: start;

@@ -10,6 +10,10 @@ fn open_text(ui: &AppWindow, vpath: &str, data: &[u8]) -> EditorWindow {
     newest().expect("an editor window")
 }
 
+fn rdr2_file(data: Vec<u8>) -> Original {
+    Original::File(openrage_app::metadata::Original { data, rdr2: true })
+}
+
 #[test]
 fn opening_a_document_fills_the_window() {
     let ui = main_window();
@@ -249,8 +253,8 @@ fn the_status_line_of_converted_documents_names_their_origin() {
     assert_eq!(status_of(Document::converted("a.ymap".into(), "<a/>\n<b/>".into(), "PSO")), "XML converted from PSO");
     assert_eq!(status_of(Document::script("a.ysc".into(), "x\n".into())), "script disassembly");
     assert_eq!(
-        status_of(Document::rdr2_metadata("b.ymap".into(), "<a/>\n<b/>".into(), "PSO", Vec::new())),
-        "XML of a PSO file, saved back in its own format"
+        status_of(Document::metadata("b.ymap".into(), "<a/>\n<b/>".into(), "PSO", rdr2_file(Vec::new()))),
+        "PSO as XML, saved back in its own format"
     );
 }
 

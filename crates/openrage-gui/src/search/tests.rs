@@ -100,7 +100,7 @@ fn a_limited_or_incomplete_search_says_so() {
     show_search_results(&ui, "q".into(), r, false, 1, true);
     assert_eq!(
         summary(&ui),
-        "\"q\" · joaat 0xB779A091 (-1216765807) · 0 hits (first 1000) in 1 ms · the index is still being built, there may be more"
+        "\"q\" · joaat 0xB779A091 (-1216765807) · 0 hits (there are more) in 1 ms · the index is still being built, there may be more"
     );
 }
 
@@ -421,4 +421,19 @@ fn changes_without_a_game_do_nothing() {
     let ui = headless();
     start_changes(&ui, true);
     assert_eq!(ui.get_status(), "");
+}
+
+#[test]
+fn hits_in_the_mods_folder_are_marked_by_either_path() {
+    let s = Scratch::new("hit-marks");
+    s.write("GTA5.exe", b"");
+    s.write("x64a.rpf", b"own");
+    s.write("mods/x64a.rpf", b"copy");
+    s.write("mods/update/x64/dlcpacks/zz/dlc.rpf", b"pack");
+    let mods = mod_files(s.path());
+    let mark = |path: &str| mod_mark(&mods, path);
+    assert_eq!(mark("mods/update/x64/dlcpacks/zz/dlc.rpf/zz.yft"), Some(Mark::New));
+    assert_eq!(mark("update/x64/dlcpacks/zz/dlc.rpf"), Some(Mark::New));
+    assert_eq!([mark("mods/x64a.rpf/a.ydr"), mark("x64a.rpf/a.ydr")], [Some(Mark::Replaced); 2]);
+    assert_eq!(mark("x64b.rpf/a.ydr"), None);
 }

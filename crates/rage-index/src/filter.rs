@@ -4,14 +4,18 @@
 //! |-----------------------|-------------------------------------------------------------|
 //! | `ext:ydr,ytd`         | the name ends in one of these extensions                    |
 //! | `in:x64e.rpf`         | the path has a part starting with this (`in:levels/gta5`)   |
+//! | `in:/x64e.rpf/levels` | below this folder or archive, counted from the game folder  |
 //! | `kind:file,resource`  | `file`, `resource`, `archive` or `folder`                   |
 //! | `only:name`           | only `name`, `hash` or `text` (content) hits                |
 //! | `size:>1mb`           | `>`, `>=`, `<`, `<=`, a range `10kb..2mb` or an exact size  |
 //!
-//! `ext:`, `in:` and `kind:` can be negated with a leading `-` (`-ext:xml`). Everything
+//! `ext:`, `in:` and `kind:` can be negated with a leading `-` (`-ext:xml`). In `ext:` and `in:`,
+//! `*` stands for any characters and `?` for one. A path with spaces or commas goes in quotes:
+//! `in:"my mods/a, b"`. An `in:` with a leading `/` has to hold beside those without. Everything
 //! else is the text searched for; it may be empty when there are filters.
 
 use crate::EntryTag;
+use crate::pattern::like;
 
 /// Which kind of match a search looks for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -33,7 +37,8 @@ pub struct SearchFilter {
     /// Extensions without the dot, lower case; a hit has one of them.
     pub exts: Vec<String>,
     pub not_exts: Vec<String>,
-    /// Starts of path parts (`x64e.rpf`, `levels/gta5`); a hit lies in one of them.
+    /// Starts of path parts (`x64e.rpf`, `levels/gta5`); a hit lies in one of them. Those with a leading `/`
+    /// are folders from the game folder on; a hit lies below one of them as well.
     pub within: Vec<String>,
     pub not_within: Vec<String>,
     pub kinds: Vec<EntryTag>,
@@ -56,7 +61,7 @@ impl Query {
     pub fn parse(query: &str) -> Self {
         let mut q = Query::default();
         let mut words = Vec::new();
-        for word in query.split_whitespace() {
+        for word in split_words(query) {
             if !q.filter.apply(word) {
                 words.push(word);
             }
@@ -92,13 +97,13 @@ impl SearchFilter {
     }
 
     fn add_within(&mut self, value: &str, negated: bool) -> bool {
-        let paths = values(value).map(|v| v.replace('\\', "/").trim_matches('/').to_owned()).filter(|v| !v.is_empty());
+        let paths = values(value).filter_map(|v| folder(&v));
         if negated { &mut self.not_within } else { &mut self.within }.extend(paths);
         true
     }
 
     fn add_kinds(&mut self, value: &str, negated: bool) -> bool {
-        let Some(kinds) = values(value).map(parse_kind).collect::<Option<Vec<_>>>() else { return false };
+        let Some(kinds) = values(value).map(|v| parse_kind(&v)).collect::<Option<Vec<_>>>() else { return false };
         if negated { &mut self.not_kinds } else { &mut self.kinds }.extend(kinds);
         true
     }
@@ -124,17 +129,23 @@ impl SearchFilter {
         let any = |items: &[String], cond: &dyn Fn(&str) -> String| {
             format!("({})", items.iter().map(|i| cond(i)).collect::<Vec<_>>().join(" OR "))
         };
-        let ext = |e: &str| format!("e.name LIKE {} ESCAPE '\\'", sql_str(&format!("%.{}", like_escape(e))));
-        let within =
-            |p: &str| format!("('/' || e.vpath) LIKE {} ESCAPE '\\'", sql_str(&format!("%/{}%", like_escape(p))));
+        let ext = |e: &str| format!("e.name LIKE {} ESCAPE '\\'", sql_str(&format!("%.{}", like(e))));
+        let within = |p: &str| {
+            let path = match p.starts_with('/') {
+                true => format!("{}/%", like(p)),
+                false => format!("%/{}%", like(p)),
+            };
+            format!("('/' || e.vpath) LIKE {} ESCAPE '\\'", sql_str(&path))
+        };
         if !self.exts.is_empty() {
             and(any(&self.exts, &ext));
         }
         if !self.not_exts.is_empty() {
             and(format!("NOT {}", any(&self.not_exts, &ext)));
         }
-        if !self.within.is_empty() {
-            and(any(&self.within, &within));
+        let (below, parts): (Vec<String>, Vec<String>) = self.within.iter().cloned().partition(|p| p.starts_with('/'));
+        for places in [below, parts].iter().filter(|p| !p.is_empty()) {
+            and(any(places, &within));
         }
         if !self.not_within.is_empty() {
             and(format!("NOT {}", any(&self.not_within, &within)));
@@ -160,7 +171,7 @@ impl SearchFilter {
         let mut parts = Vec::new();
         let mut list = |key: &str, items: &[String]| {
             if !items.is_empty() {
-                parts.push(format!("{key}:{}", items.join(",")));
+                parts.push(format!("{key}:{}", items.iter().map(|i| quoted(i)).collect::<Vec<_>>().join(",")));
             }
         };
         list("ext", &self.exts);
@@ -262,9 +273,53 @@ fn parse_bounds(a: &str, b: &str) -> Option<SizeRange> {
     (min.is_some() || max.is_some()).then_some((min, max))
 }
 
-/// The values of a list operator, split at commas.
-fn values(value: &str) -> impl Iterator<Item = &str> {
-    value.split(',').map(str::trim).filter(|v| !v.is_empty())
+/// The words of a query. Quotes in an operator keep a value with spaces together; in the text they are text.
+fn split_words(query: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut rest = query.trim_start();
+    while !rest.is_empty() {
+        let mut quoted = false;
+        let operator = starts_operator(rest);
+        let end = rest.find(|c: char| {
+            quoted ^= operator && c == '"';
+            !quoted && c.is_whitespace()
+        });
+        let (word, after) = rest.split_at(end.unwrap_or(rest.len()));
+        words.push(word);
+        rest = after.trim_start();
+    }
+    words
+}
+
+fn starts_operator(word: &str) -> bool {
+    let key = word.strip_prefix('-').unwrap_or(word).split(':').next().unwrap_or_default();
+    key.len() < word.len() && ["ext", "in", "kind", "only", "size"].iter().any(|k| key.eq_ignore_ascii_case(k))
+}
+
+/// The values of a list operator, split at the commas outside quotes, without the quotes.
+fn values(value: &str) -> impl Iterator<Item = String> {
+    let mut quoted = false;
+    value
+        .split(move |c: char| {
+            quoted ^= c == '"';
+            !quoted && c == ','
+        })
+        .map(|v| v.replace('"', "").trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// A value of a list operator, in quotes if it would fall apart without.
+pub fn quoted(value: &str) -> String {
+    let apart = value.contains(|c: char| c == ',' || c.is_whitespace());
+    if apart { format!("\"{value}\"") } else { value.to_owned() }
+}
+
+/// A folder of `in:` with `/` between its parts and none at its end; one at its start stays.
+fn folder(value: &str) -> Option<String> {
+    let path = value.replace('\\', "/");
+    let parts = path.trim_matches('/');
+    let start = if path.starts_with('/') { "/" } else { "" };
+    (!parts.is_empty()).then(|| format!("{start}{parts}"))
 }
 
 /// A size in the largest unit it is a whole number of.
@@ -275,10 +330,6 @@ fn size_text(bytes: u64) -> String {
         }
     }
     bytes.to_string()
-}
-
-fn like_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
 /// A string literal of SQL.
@@ -328,6 +379,26 @@ mod tests {
         let f = Query::parse(text).filter;
         assert_eq!(f.describe(), text);
         assert_eq!(Query::parse(&f.describe()).filter, f);
+    }
+
+    #[test]
+    fn quotes_keep_a_path_with_spaces_and_commas_together() {
+        let text = "ext:ydr in:\"/my mods/a, b\",x64e.rpf";
+        let q = Query::parse(&format!("say \"no more\" {text}"));
+        assert_eq!(q.text, "say \"no more\"");
+        assert_eq!(q.filter.within, ["/my mods/a, b", "x64e.rpf"]);
+        assert_eq!(q.filter.describe(), text);
+        assert_eq!(Query::parse("in:\\x64\\audio\\ in:/ in:a/").filter.within, ["/x64/audio", "a"]);
+    }
+
+    #[test]
+    fn a_folder_from_the_game_folder_on_holds_beside_the_parts() {
+        let f = Query::parse("in:/x64/a_b,/mods/x64/a_b in:levels ext:y*d").filter;
+        assert_eq!(
+            f.sql(),
+            " AND (e.name LIKE '%.y%d' ESCAPE '\\') AND (('/' || e.vpath) LIKE '/x64/a\\_b/%' ESCAPE '\\' OR \
+             ('/' || e.vpath) LIKE '/mods/x64/a\\_b/%' ESCAPE '\\') AND (('/' || e.vpath) LIKE '%/levels%' ESCAPE '\\')"
+        );
     }
 
     #[test]

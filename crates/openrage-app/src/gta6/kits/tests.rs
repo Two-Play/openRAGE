@@ -75,7 +75,10 @@ fn an_outfit_gives_its_pieces_with_what_their_parents_say() {
 fn a_palette_colours_clothes_without_an_average_colour() {
     let mut kit = kit();
     kit.items.get_mut(&joaat("shirt")).unwrap().states[0].colour = None;
-    let colour = |item: &str| kit.piece(joaat(item), 0, &colours()).unwrap().colour;
+    let colour = |item: &str| {
+        let colouring = colouring(&kit.piece(joaat(item), 0, &colours()).unwrap(), &|_| None)?;
+        colouring.texture.data.first_chunk::<3>().copied()
+    };
     assert_eq!(colour("red shirt"), Some([1, 0, 0]));
     assert_eq!(colour("shirt"), None, "number 0 is no choice");
 }
@@ -151,6 +154,18 @@ fn a_piece_is_shown_in_its_picture_its_palette_or_its_average_colour() {
 }
 
 #[test]
+fn materials_far_from_the_average_colour_are_not_those_of_the_piece() {
+    let mut slots = [None; 8];
+    (slots[0], slots[3]) = (Some([200, 200, 200]), Some([10, 40, 60]));
+    let piece = |colour| Piece { colour, ..Piece::default() };
+    assert!(fits(&piece(None), &slots), "nothing speaks against them");
+    assert!(fits(&piece(Some([180, 210, 170])), &slots), "near the first slot");
+    assert!(!fits(&piece(Some([10, 40, 60])), &slots), "near another one only");
+    slots[0] = None;
+    assert!(fits(&piece(Some([10, 40, 60])), &slots));
+}
+
+#[test]
 fn an_average_colour_is_opaque() {
     let data = vec![10, 20, 30, 0, 30, 40, 51, 0];
     let texture = Texture { width: 2, height: 1, data, ..crate::gta6::models::plain_texture("t", [0; 3]) };
@@ -188,4 +203,52 @@ fn a_kit_is_found_by_the_hash_of_its_name_from_any_archive() {
     assert_eq!(wardrobe.ped("anywhere.#kit", Some(0xAB)), Some(ped));
     assert_eq!(wardrobe.ped("anywhere.#kit", Some(0xCD)), None);
     assert_eq!(wardrobe.ped("anywhere.#kit", None), None);
+}
+
+/// A shirt over a body, and trousers that cover nothing of either.
+#[test]
+fn clothes_cover_segments_of_what_is_below_them() {
+    let item = |id: &str, parent: &str, state: &str| {
+        format!(
+            "<Item><hash_65121749>{id}</hash_65121749><hash_080EEC39>{parent}</hash_080EEC39><States><Item>
+             <hash_3EADDCD7>base</hash_3EADDCD7>{state}</Item></States></Item>"
+        )
+    };
+    let of = |model: &str| format!("<hash_E7CB9E1B><hash_41ACF8EB>{}</hash_41ACF8EB></hash_E7CB9E1B>", key(model));
+    let look = of("m");
+    let covers = r#"<hash_35FF19D7><Item key="skin"><Value>bit0 bit64 bit255</Value></Item>
+        <Item key="tops"><Value>bit1</Value></Item><Item key="hats"><Value></Value></Item></hash_35FF19D7>"#;
+    let items = [
+        item("body", "", &format!("{look}<hash_1D52BC91>skin</hash_1D52BC91>")),
+        item("shirt", "", &format!("{look}<hash_1D52BC91>tops</hash_1D52BC91>{covers}")),
+        // Takes both from its parent, also with a model of its own.
+        item("blue shirt", "shirt", &of("short")),
+        item("trousers", "", &look),
+    ];
+    let worn = ["body", "blue shirt", "trousers"].map(|id| format!("<Item><hash_65121749>{id}</hash_65121749></Item>"));
+    let xml = format!(
+        "<R><hash_05269A03><Item><Kits>{}</Kits></Item></hash_05269A03><hash_9BCF5F90><Item><Kits><Item>
+         <hash_65121749>outfit</hash_65121749><hash_FB5BB20D>{}</hash_FB5BB20D></Item></Kits></Item></hash_9BCF5F90></R>",
+        items.concat(),
+        worn.concat()
+    );
+    let pieces = Kit::parse(&xml).unwrap().pieces(joaat("outfit"), &Palettes::new());
+    assert_eq!(
+        pieces.iter().map(|p| (p.space, p.covers.len())).collect::<Vec<_>>(),
+        [(joaat("skin"), 0), (joaat("tops"), 2), (0, 0)]
+    );
+    let of_body = covered(&pieces, 0);
+    let hidden: Vec<u8> = (0..=255).filter(|segment| of_body.has(*segment)).collect();
+    // Bit 255 would be the segment 256, which there is not.
+    assert_eq!(hidden, [1, 65]);
+    // A shirt does not cover itself.
+    assert!(covered(&pieces, 1).is_empty() && covered(&pieces, 2).is_empty());
+}
+
+#[test]
+fn a_hidden_plane_is_no_outfit() {
+    let piece = |model: &str| Piece { model: hash64(model.as_bytes()), ..Piece::default() };
+    let outfits = |models: &[&str]| models.iter().map(|m| vec![piece(m)]).collect::<Vec<_>>().into_iter();
+    assert_eq!(first_seen(outfits(&[HIDDEN, "shirt", "hat"])), Some(vec![piece("shirt")]));
+    assert_eq!(first_seen(outfits(&[HIDDEN, HIDDEN])), None);
 }

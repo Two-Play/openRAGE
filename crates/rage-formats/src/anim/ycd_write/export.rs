@@ -1,15 +1,14 @@
-//! A clip dictionary as the XML [`parse_xml`](super::parse_xml) reads: the
-//! names, the timing of the clips and every animation's frames.
+//! A clip dictionary as the XML [`parse_xml`](super::parse_xml) reads: the names, the timing of the clips and
+//! every animation's frames. GTA V's dictionaries ([`gta5`](super::gta5)) have the same form under another root.
 
 use std::fmt::Write;
 
 use rage_resource::{Resource, ResourceError};
 
-use super::super::clip::{
-    RDR2_CLIP_PART, RDR2_CLIP_SINGLE, bad, map_objects, parse_ycd_rdr2, read_animation_rdr2, single_float_tracks,
-};
+use super::super::clip::{RDR2_CLIP_SINGLE, bad};
 use super::{
-    Edit, LAYER, NewAnimation, SYS, Target, difference, frames_of, parse_xml, short_name, targets, write_rdr2,
+    LAYER, NewAnimation, NewClip, NewLayer, NewPart, PART, RDR2_ROOT, animations_of, clip_addresses, short_name,
+    writable,
 };
 
 fn escape(text: &str) -> String {
@@ -26,58 +25,93 @@ fn float(res: &Resource, at: u64) -> Result<f32, ResourceError> {
     Ok(f32::from_bits(res.u32(at)?))
 }
 
-/// The name of the animation a layer plays, if it has one.
-fn animation_name_xml(out: &mut String, res: &Resource, animation: u64) -> Result<(), ResourceError> {
+/// The layer at `at`, as its XML reads.
+fn layer_of(res: &Resource, at: u64) -> Result<NewLayer, ResourceError> {
+    let animation = res.u64(at)?;
     let name = if animation == 0 { String::new() } else { name_at(res, res.u64(animation + 0x30)?) };
-    if !name.is_empty() {
-        let _ = writeln!(out, "<Animation>pack:/{}.anim</Animation>", escape(&name));
-    }
-    Ok(())
+    Ok(NewLayer {
+        animation: (!name.is_empty()).then_some(name),
+        start: float(res, at + 0x28)?,
+        end: float(res, at + 0x2C)?,
+        rate: float(res, at + 0x30)?,
+        keep_remap: res.bytes(at + 0x10, 12)?.iter().any(|&b| b != 0),
+    })
 }
 
-fn layer_xml(out: &mut String, res: &Resource, at: u64) -> Result<(), ResourceError> {
-    animation_name_xml(out, res, res.u64(at)?)?;
-    for (tag, offset) in [("StartTime", 0x28), ("EndTime", 0x2C), ("Speed", 0x30)] {
-        let _ = writeln!(out, "<{tag} value=\"{}\" />", float(res, at + offset)?);
+/// The part at `at` with its layers.
+fn part_of(res: &Resource, at: u64) -> Result<NewPart, ResourceError> {
+    let (list, count) = (res.u64(at)?, res.u16(at + 8)?);
+    let layers = (0..u64::from(count)).map(|i| layer_of(res, list + i * LAYER)).collect::<Result<_, _>>()?;
+    Ok(NewPart { duration: float(res, at + 0x10)?, layers })
+}
+
+/// Whether the clip has the timing of its one animation in itself.
+fn is_single(res: &Resource, clip: u64) -> Result<bool, ResourceError> {
+    Ok(res.u32(clip + 0x20)? == RDR2_CLIP_SINGLE)
+}
+
+/// The clip at `clip`: its name and timing, as its XML reads.
+pub(super) fn clip_of(res: &Resource, clip: u64) -> Result<NewClip, ResourceError> {
+    let name = name_at(res, res.u64(clip + 0x28)?);
+    let parts = if is_single(res, clip)? {
+        let layer = layer_of(res, clip + 0x68)?;
+        vec![NewPart { duration: layer.end - layer.start, layers: vec![layer] }]
+    } else {
+        let (list, count) = (res.u64(clip + 0x68)?, res.u16(clip + 0x70)?);
+        (0..u64::from(count)).map(|i| part_of(res, list + i * PART)).collect::<Result<_, _>>()?
+    };
+    Ok(NewClip { name, parts })
+}
+
+fn layer_xml(out: &mut String, layer: &NewLayer) {
+    if let Some(name) = &layer.animation {
+        let _ = writeln!(out, "<Animation>pack:/{}.anim</Animation>", escape(name));
     }
-    if res.bytes(at + 0x10, 12)?.iter().any(|&b| b != 0) {
+    for (tag, value) in [("StartTime", layer.start), ("EndTime", layer.end), ("Speed", layer.rate)] {
+        let _ = writeln!(out, "<{tag} value=\"{value}\" />");
+    }
+    if layer.keep_remap {
         out.push_str("<Unknown_10 />\n");
     }
-    Ok(())
 }
 
-fn part_xml(out: &mut String, res: &Resource, at: u64) -> Result<(), ResourceError> {
-    let _ = writeln!(out, "<Item>\n<Duration value=\"{}\" />\n<Clips>", float(res, at + 0x10)?);
-    let (layers, count) = (res.u64(at)?, res.u16(at + 8)?);
-    for j in 0..u64::from(count) {
+fn part_xml(out: &mut String, part: &NewPart) {
+    let _ = writeln!(out, "<Item>\n<Duration value=\"{}\" />\n<Clips>", part.duration);
+    for layer in &part.layers {
         out.push_str("<Item>\n");
-        layer_xml(out, res, layers + j * LAYER)?;
+        layer_xml(out, layer);
         out.push_str("</Item>\n");
     }
     out.push_str("</Clips>\n</Item>\n");
-    Ok(())
 }
 
-fn parts_xml(out: &mut String, res: &Resource, clip: u64) -> Result<(), ResourceError> {
-    let (list, count) = (res.u64(clip + 0x68)?, res.u16(clip + 0x70)?);
-    out.push_str("<Parts>\n");
-    for i in 0..u64::from(count) {
-        part_xml(out, res, list + i * RDR2_CLIP_PART)?;
-    }
-    out.push_str("</Parts>\n");
-    Ok(())
-}
-
-fn clip_xml(out: &mut String, res: &Resource, clip: u64) -> Result<(), ResourceError> {
-    let name = name_at(res, res.u64(clip + 0x28)?);
-    let _ = writeln!(out, "<Item>\n<Name>pack:/{}.clip</Name>", escape(&name));
-    if res.u32(clip + 0x20)? == RDR2_CLIP_SINGLE {
-        layer_xml(out, res, clip + 0x68)?;
+fn clip_xml(out: &mut String, clip: &NewClip, single: bool) {
+    let _ = writeln!(out, "<Item>\n<Name>pack:/{}.clip</Name>", escape(&clip.name));
+    if single {
+        clip.parts.iter().flat_map(|p| &p.layers).for_each(|l| layer_xml(out, l));
     } else {
-        parts_xml(out, res, clip)?;
+        out.push_str("<Parts>\n");
+        clip.parts.iter().for_each(|p| part_xml(out, p));
+        out.push_str("</Parts>\n");
     }
     out.push_str("</Item>\n");
-    Ok(())
+}
+
+/// How many of a value's components a track of this format has.
+pub(super) fn components(format: u8) -> Result<usize, ResourceError> {
+    match format {
+        0 => Ok(3),
+        1 => Ok(4),
+        2 => Ok(1),
+        3 => Ok(2),
+        other => Err(bad(format!("a track of an unknown format ({other})"))),
+    }
+}
+
+/// Whether the first `count` components are the same to the bit on every frame.
+fn is_constant(values: &[[f32; 4]], count: usize) -> bool {
+    let bits = |v: &[f32; 4]| v.map(f32::to_bits);
+    values.iter().all(|v| bits(v)[..count] == bits(&values[0])[..count])
 }
 
 /// One channel holding the same value on every frame.
@@ -98,7 +132,7 @@ fn static_channel(out: &mut String, format: u8, v: [f32; 4]) {
 /// One float of a track over the frames.
 fn float_channel(out: &mut String, values: &[[f32; 4]], component: usize) {
     let first = values[0][component];
-    if values.iter().all(|v| v[component] == first) {
+    if values.iter().all(|v| v[component].to_bits() == first.to_bits()) {
         let _ = writeln!(out, "<Item type=\"StaticFloat\"><Value value=\"{first}\" /></Item>");
         return;
     }
@@ -110,15 +144,9 @@ fn float_channel(out: &mut String, values: &[[f32; 4]], component: usize) {
 }
 
 fn track_xml(out: &mut String, format: u8, values: &[[f32; 4]], single: bool) -> Result<(), ResourceError> {
-    let components = match format {
-        0 => 3,
-        1 => 4,
-        2 => 1,
-        3 => 2,
-        _ => return Err(bad(format!("a track of an unknown format ({format})"))),
-    };
+    let components = components(format)?;
     out.push_str("<Item>\n<Channels>\n");
-    let constant = values.iter().all(|v| v[..components] == values[0][..components]);
+    let constant = is_constant(values, if single { 1 } else { components });
     // A track can be one static float in every block and still differ from
     // block to block: then it needs its frames.
     if single && constant {
@@ -132,17 +160,24 @@ fn track_xml(out: &mut String, format: u8, values: &[[f32; 4]], single: bool) ->
     Ok(())
 }
 
-fn animation_xml(out: &mut String, animation: &NewAnimation) -> Result<(), ResourceError> {
+fn animation_xml(out: &mut String, animation: &NewAnimation, rdr2: bool) -> Result<(), ResourceError> {
     let frames = animation.values.first().map_or(0, Vec::len);
     let _ = writeln!(out, "<Item>\n<Name>pack:/{}.anim</Name>", escape(&animation.name));
     let _ = writeln!(out, "<FrameCount value=\"{frames}\" />");
-    let _ = writeln!(out, "<SequenceSize value=\"{}\" />", frames.div_ceil(16) * 16 - 1);
+    if rdr2 {
+        let _ = writeln!(out, "<SequenceSize value=\"{}\" />", frames.div_ceil(16) * 16 - 1);
+    }
     let _ = writeln!(out, "<Duration value=\"{}\" />\n<BoneIds>", animation.duration);
     for t in &animation.tracks {
+        // (GTA VI has hashes of names for them.)
+        let (bone, track) = match t.kind_hash {
+            0 => (t.bone.to_string(), t.track.to_string()),
+            kind => (format!("0x{:08X}", t.bone_hash), format!("0x{kind:08X}")),
+        };
         let _ = writeln!(
             out,
-            "<Item><BoneId value=\"{}\" /><TrackId value=\"{}\" /><TypeId value=\"{}\" /></Item>",
-            t.bone, t.track, t.format
+            "<Item><BoneId value=\"{bone}\" /><TrackId value=\"{track}\" /><TypeId value=\"{}\" /></Item>",
+            t.format
         );
     }
     let _ = writeln!(out, "</BoneIds>\n<Sequences>\n<Item>\n<FrameCount value=\"{frames}\" />\n<Tracks>");
@@ -153,73 +188,35 @@ fn animation_xml(out: &mut String, animation: &NewAnimation) -> Result<(), Resou
     Ok(())
 }
 
-/// The frames of an animation, with the tracks stored as one static float.
-fn with_single(res: &Resource, target: &Target) -> Result<NewAnimation, ResourceError> {
-    let mut animation = frames_of(res, target)?;
-    let single = single_float_tracks(res, target.at, animation.tracks.len())?;
-    animation.single = single;
-    Ok(animation)
+/// A clip dictionary (`.ycd`) as XML, called `name` in it if there is one. Animations without tracks or frames are
+/// left out, as are the clips' tags and properties: [`write_rdr2`](super::write_rdr2) keeps the template's.
+pub fn to_xml(res: &Resource, name: Option<&str>) -> Result<String, ResourceError> {
+    let clips = clip_addresses(res)?
+        .into_iter()
+        .map(|clip| Ok((clip_of(res, clip)?, is_single(res, clip)?)))
+        .collect::<Result<Vec<_>, ResourceError>>()?;
+    dictionary(RDR2_ROOT, name, &clips, &animations_of(res)?)
 }
 
-impl Edit {
-    /// The edit without a new name for the dictionary.
-    fn keeping_name(self) -> Edit {
-        Edit { name: None, ..self }
+/// The XML of a dictionary with these clips (and whether each has one animation's timing in itself) and animations.
+pub(super) fn dictionary(
+    root: &str,
+    name: Option<&str>,
+    clips: &[(NewClip, bool)],
+    animations: &[NewAnimation],
+) -> Result<String, ResourceError> {
+    let mut out = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<{root} version=\"0\">\n");
+    if let Some(name) = name {
+        let _ = writeln!(out, "<Name>{}</Name>", escape(name));
     }
-}
-
-/// Whether there is something to write of an animation.
-fn has_frames(animation: &NewAnimation) -> bool {
-    !animation.tracks.is_empty() && animation.values.iter().all(|v| !v.is_empty())
-}
-
-/// The animations that have frames.
-fn animations(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError> {
-    let all: Vec<NewAnimation> = targets(res)?.iter().map(|t| with_single(res, t)).collect::<Result<_, _>>()?;
-    Ok(all.into_iter().filter(has_frames).collect())
-}
-
-/// A clip dictionary (`.ycd`) named `name` as XML. Animations without tracks
-/// or frames are left out, as are the clips' tags and properties:
-/// [`write_rdr2`](super::write_rdr2) keeps the template's.
-pub fn to_xml(res: &Resource, name: &str) -> Result<String, ResourceError> {
-    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<RDR2ClipDictionary version=\"0\">\n");
-    let _ = writeln!(out, "<Name>{}</Name>\n<Clips>", escape(name));
-    for clip in map_objects(res, res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?.into())? {
-        clip_xml(&mut out, res, clip)?;
-    }
+    out.push_str("<Clips>\n");
+    clips.iter().for_each(|(clip, single)| clip_xml(&mut out, clip, *single));
     out.push_str("</Clips>\n<AnimDict>\n<Animations>\n");
-    for animation in animations(res)? {
-        animation_xml(&mut out, &animation)?;
+    for animation in animations.iter().filter(|a| writable(a)) {
+        animation_xml(&mut out, animation, root == RDR2_ROOT)?;
     }
-    out.push_str("</Animations>\n</AnimDict>\n</RDR2ClipDictionary>\n");
+    let _ = writeln!(out, "</Animations>\n</AnimDict>\n</{root}>");
     Ok(out)
-}
-
-/// The clips and their timing, to compare them.
-fn clips_of(res: &Resource) -> Result<String, ResourceError> {
-    parse_ycd_rdr2(res).map(|d| format!("{:?}", d.clips))
-}
-
-/// Checks that the frames of `before`'s animation are those of `after`'s.
-fn check_frames(before: &Resource, target: &Target, after: &Resource, written: &[Target]) -> Result<(), ResourceError> {
-    let old = frames_of(before, target)?;
-    if !has_frames(&old) {
-        return Ok(());
-    }
-    let new = written.iter().find(|t| t.hash == target.hash).ok_or_else(|| bad("an animation is gone"))?;
-    difference(&old, &read_animation_rdr2(after, new.at)?).map_or(Ok(()), |d| Err(bad(format!("through XML: {d}"))))
-}
-
-/// Writes the dictionary as XML and that XML back into it, and checks that
-/// the clips, their timing and the frames are the same.
-pub(super) fn check_round_trip(res: &Resource) -> Result<(), ResourceError> {
-    let written = write_rdr2(res, &parse_xml(&to_xml(res, "check")?)?.keeping_name())?;
-    if clips_of(res)? != clips_of(&written)? {
-        return Err(bad("the clips changed on the way through XML"));
-    }
-    let after = targets(&written)?;
-    targets(res)?.iter().try_for_each(|t| check_frames(res, t, &written, &after))
 }
 
 #[cfg(test)]

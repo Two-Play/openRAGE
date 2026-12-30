@@ -440,3 +440,25 @@ fn removing_a_missing_favourite_that_was_renamed_meanwhile_still_removes_it() {
     assert!(names(&ui).is_empty());
     with_app(|a| assert_eq!(a.cfg.marked_items().favourites[0].path, "common.rpf"));
 }
+
+/// A file of Red Dead Redemption 2 has its hash for a name until the names of the game are collected.
+#[test]
+fn a_favourite_saved_under_a_hash_is_still_there_when_the_name_is_known() {
+    use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
+    let s = Scratch::new("favourites-rdr2");
+    s.write("game/RDR2.exe", b"");
+    let archive = s.write("game/a.rpf", &empty_archive());
+    let mut editor = Rpf8Editor::open(&archive, None, None).unwrap();
+    editor.set("data/peds/bear.ymt", b"bear".to_vec()).unwrap();
+    editor.commit(&mut |_| Ok(())).unwrap();
+    let game = game_path(&s);
+    let kept = format!("{:08X}.ymt", rage_rpf::rpf8::path_hash("data/peds/bear.ymt", 'y').0);
+    let here = |path, file| presence(&game, None, false, &favourite(path, file));
+    assert_eq!(here("a.rpf/data/peds", "bear.ymt"), Presence::Here);
+    assert_eq!(here("a.rpf/hash", &kept), Presence::Here);
+    assert_eq!(here("a.rpf/hash", "00000001.ymt"), Presence::Gone);
+    assert_eq!(here("a.rpf/data/peds", "wolf.ymt"), Presence::FileGone);
+    // Opened by its whole path, the folder it is in now is shown with the file selected.
+    let (listing, select) = browser::list(&game, &format!("a.rpf/hash/{kept}"), None, false).unwrap();
+    assert_eq!((listing.vpath.as_str(), select.as_deref()), ("a.rpf/data/peds", Some("bear.ymt")));
+}

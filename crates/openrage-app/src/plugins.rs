@@ -312,6 +312,7 @@ pub fn plugin_meshes(
             indices: m.indices.clone(),
             part_names: vec![m.part.clone()],
             parts: vec![0; n],
+            ..Default::default()
         });
     }
     if levels[0].is_empty() {
@@ -326,6 +327,7 @@ pub fn plugin_meshes(
 fn is_collision_or_path(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     lower.ends_with(".ybn")
+        || lower.ends_with(".ybd")
         || lower.ends_with(".wbn")
         || lower.ends_with(".wbd")
         || lower.ends_with(".ypt")
@@ -344,7 +346,7 @@ pub fn to_plugin_model(model: &crate::models::LoadedModel) -> Model {
     // Child drawables of fragments (wheels, doors) have no shaders of their
     // own: they use the main drawable's, as the renderer does.
     let main_shaders = model.drawables.first().map(|(_, d)| d.shaders.as_slice()).unwrap_or_default();
-    for (part, d) in model.shown(&visible) {
+    for (part, d) in model.shown_whole(&visible) {
         let shaders = if d.shaders.is_empty() { main_shaders } else { d.shaders.as_slice() };
         let bone_names: Vec<&str> =
             d.skeleton.as_ref().map(|s| s.bones.iter().map(|b| b.name.as_str()).collect()).unwrap_or_default();
@@ -523,6 +525,7 @@ pub fn from_plugin_model(model: &Model, name: &str) -> crate::models::LoadedMode
                 bounds_min: min,
                 bounds_max: max,
                 skeleton: None,
+                palettes: Vec::new(),
             };
             (part, d)
         })
@@ -866,6 +869,7 @@ mod tests {
             bounds_min: [0.0; 3],
             bounds_max: [1.0; 3],
             skeleton: None,
+            palettes: Vec::new(),
         };
         // A wheel without shaders of its own uses the body's.
         let wheel = Drawable { name: "wheel".into(), meshes: vec![tri(1)], shaders: Vec::new(), ..body.clone() };

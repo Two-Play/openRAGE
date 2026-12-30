@@ -88,6 +88,7 @@ fn a_damaged_placement_file_is_reported() {
     let dir = Scratch::new("docs-open-wpl");
     dir.write("x.wpl", b"\x01\x02");
     let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
     open_editor(&ui, "x.wpl".into());
     assert!(ui.get_status().starts_with("Cannot open x.wpl: "), "{}", ui.get_status());
 }
@@ -99,10 +100,57 @@ fn a_placement_file_opens_as_text_with_its_original_bytes_kept() {
     let bytes = rage_formats::wpl::write(&wpl);
     dir.write("x.wpl", &bytes);
     let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
     open_editor(&ui, "x.wpl".into());
     let editor = crate::editor::newest().expect("an editor");
     assert!(editor.get_text().starts_with("# GTA IV placement file, version 3\n"));
     assert_eq!(ui.get_status(), "");
+}
+
+#[test]
+fn a_double_click_on_a_file_with_a_text_form_opens_its_text() {
+    let dir = Scratch::new("docs-open-form");
+    // A moment of a vehicle recording: zeros.
+    dir.write("carrec1.rrr", &[0; 32]);
+    let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
+    open_text_file(&ui, "carrec1.rrr".into());
+    let text = crate::editor::newest().expect("an editor").get_text();
+    assert_eq!(text, rage_formats::world::carrec::to_text(&rage_formats::world::carrec::parse(&[0; 32]).unwrap()));
+    assert_eq!(ui.get_status(), "");
+}
+
+#[test]
+fn a_gta6_file_with_a_text_form_opens_as_text_with_its_original_bytes_kept() {
+    // Joint limits without a set, as Extract saves them.
+    let mut file = vec![0; 0x40];
+    file[0x18] = 1;
+    let trailer = rage_rpf::rpf9::loose::Trailer {
+        prefix: [7; 16],
+        system_flags: 0x40,
+        graphics_flags: 0,
+        type_id: 1,
+        name_hash64: Some(5),
+        name_hash32: None,
+    };
+    file.extend(trailer.encode());
+    let dir = Scratch::new("docs-open-gta6");
+    dir.write("a.#jd", &file);
+    dir.write("a.#sm", &file);
+    let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA VI");
+    open_editor(&ui, "a.#jd".into());
+    let editor = crate::editor::newest().expect("an editor");
+    assert!(editor.get_text().starts_with("# Joint limits of GTA VI"), "{}", editor.get_text());
+    assert_eq!((editor.get_locked_reason().as_str(), ui.get_status().as_str()), ("", ""));
+    // Reading it again keeps it editable.
+    editor.invoke_reload();
+    assert!(editor.get_text().starts_with("# Joint limits of GTA VI") && editor.get_locked_reason() == "");
+    let doc = form_document(&ui, editor_form("a.#jd").unwrap(), "a.#jd".into()).unwrap();
+    assert_eq!(doc.save_bytes(&doc.text).unwrap(), file);
+    assert!(doc.save_bytes("set nobody_knows").is_err());
+    // A list of contents cannot be put back.
+    assert!(editor_form("a.#sm").is_none());
 }
 
 #[test]
@@ -171,14 +219,14 @@ fn exports_report_a_source_that_cannot_be_converted_before_asking_for_a_file() {
     assert_eq!(ui.get_status(), "Cannot convert bad.ymap: unknown metadata encoding");
     export_swf(&ui, "bad.gfx".into());
     assert!(ui.get_status().starts_with("Cannot convert bad.gfx: "), "{}", ui.get_status());
-    export_text_table(&ui, "bad.gxt2".into());
+    export_text(&ui, "bad.gxt2".into());
     assert!(ui.get_status().starts_with("Cannot convert bad.gxt2: "), "{}", ui.get_status());
 }
 
 #[test]
 fn exporting_a_file_that_is_no_text_table_does_nothing() {
     let ui = main_window();
-    export_text_table(&ui, "a.txt".into());
+    export_text(&ui, "a.txt".into());
     assert_eq!(ui.get_status(), "");
 }
 

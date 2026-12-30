@@ -249,22 +249,106 @@ fn a_person_of_gta6_can_be_opened_in_3d_only_with_a_kit() {
 }
 
 #[test]
-fn games_without_a_catalogue_leave_the_asset_areas_out() {
-    for (name, exe) in [("rdr2", "RDR2.exe")] {
-        let game = game_with(&format!("assets-{name}"), exe);
+fn every_game_shows_the_asset_areas() {
+    for (key, exe) in [("gta4", "GTAIV.exe"), ("rdr2", "RDR2.exe"), ("gta6", "game_scarlett_master.exe")] {
+        let game = game_with(&format!("assets-{key}"), exe);
         let ui = open_game(&game, SECTION_FILES);
-        assert!(!ui.get_assets_available(), "{name}");
-        assert_eq!(ui.get_section(), SECTION_FILES, "{name}");
-        assert!(nav_shows(&ui, "File Explorer"), "{name}");
+        assert!(ui.get_assets_available(), "{key}");
+        assert_eq!(ui.get_asset_game(), key);
         for label in ["Vehicles", "Weapons", "Peds", "Props"] {
-            assert!(!nav_shows(&ui, label), "{name}: {label}");
+            assert!(nav_shows(&ui, label), "{key}: {label}");
         }
     }
 }
 
 #[test]
-fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() {
-    let game = game_with("assets-switch", "RDR2.exe");
+fn the_page_goes_on_reading_while_the_names_of_rdr2_are_collected() {
+    let game = game_with("assets-collecting", "RDR2.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    with_state(|s| s.current = Category::Weapons);
+    ui.set_asset_state(STATE_READING);
+    let running = |run| with_app(|a| a.index_running = run);
+    running(Some((dir.clone(), Arc::new(AtomicBool::new(false)))));
+    catalogue_read(&ui, Category::Weapons, dir.clone(), Vec::new());
+    assert_eq!(ui.get_asset_state(), STATE_READING);
+    running(None);
+    catalogue_read(&ui, Category::Weapons, dir, Vec::new());
+    assert_ne!(ui.get_asset_state(), STATE_READING, "nobody collects: there is nothing");
+}
+
+#[test]
+fn the_names_come_into_the_open_list_and_leave_the_search_and_the_choice() {
+    let game = game_with("assets-names-come", "RDR2.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    let hash = |name: &str| format!("hash_{:08X}", rage_core::hash::joaat(name));
+    let peds = |name: &dyn Fn(&str) -> String| {
+        let ped = |n: &str, class: &str| Asset { game: Game::Rdr2, ..asset(&name(n), "", class) };
+        vec![ped("a_c_zz_cow", "animal"), ped("a_c_zz_bear", "animal"), ped("u_m_zz", "unique")]
+    };
+    with_state(|s| s.current = Category::Peds);
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&hash));
+    chip_chosen(&ui, 1);
+    card_chosen(&ui, 1);
+    assert_eq!(ui.get_asset_detail_name(), hash("a_c_zz_bear"));
+
+    // The section is not on screen: nothing is read, but what was is out of date.
+    names_collected(&ui);
+    assert!(with_shelf(|s| s.game.is_none() && s.list.len() == 3));
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&str::to_owned));
+    assert_eq!((ui.get_asset_chip(), ui.get_asset_cards().row_count()), (1, 2));
+    assert_eq!((ui.get_asset_selected(), ui.get_asset_detail_name().as_str()), (1, "a_c_zz_bear"));
+
+    // Searched for before its name was known: found once it is.
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&hash));
+    search_edited(&ui, "zz_bear");
+    assert_eq!(ui.get_asset_state(), STATE_NO_MATCH);
+    catalogue_read(&ui, Category::Peds, dir, peds(&str::to_owned));
+    assert_eq!((ui.get_asset_search().as_str(), ui.get_asset_cards().row_count()), ("zz_bear", 1));
+}
+
+#[test]
+fn the_lists_are_read_again_once_the_mods_changed() {
+    let game = game_with("assets-mods-changed", "GTA5.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    with_state(|s| s.current = Category::Weapons);
+    catalogue_read(&ui, Category::Weapons, dir.clone(), vec![asset("w_zz", "", "pistol")]);
+    let fresh = || with_shelf(|s| s.game.is_some());
+    let read = |changed: bool| {
+        with_state(|s| s.mods.game = Some(dir.clone()));
+        modded::mods_read(&ui, &dir, Vec::new(), changed.then(Default::default));
+    };
+    read(false);
+    assert!(fresh(), "the first look finds no mods");
+    read(true);
+    assert!(!fresh(), "the first change");
+    catalogue_read(&ui, Category::Weapons, dir.clone(), vec![asset("w_zz", "", "pistol")]);
+    read(false);
+    assert!(fresh(), "nothing changed");
+    read(true);
+    assert!(!fresh());
+}
+
+/// A folder with no game of a catalogue.
+const NO_GAME: &str = "Other.exe";
+
+#[test]
+fn a_folder_without_a_catalogue_leaves_the_asset_areas_out() {
+    let game = game_with("assets-none", NO_GAME);
+    let ui = open_game(&game, SECTION_FILES);
+    assert!(!ui.get_assets_available());
+    assert_eq!(ui.get_section(), SECTION_FILES);
+    assert!(nav_shows(&ui, "File Explorer"));
+    for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+        assert!(!nav_shows(&ui, label), "{label}");
+    }
+}
+
+#[test]
+fn opening_a_folder_without_a_catalogue_leaves_the_asset_explorer_for_the_files() {
+    let game = game_with("assets-switch", NO_GAME);
     let ui = open_game(&game, SECTION_VEHICLES + 1);
     assert_eq!(ui.get_section(), SECTION_FILES);
     assert!(!ui.get_assets_available());
@@ -272,7 +356,7 @@ fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() 
 
 #[test]
 fn an_asset_area_asked_for_anyway_names_the_supported_games() {
-    let game = game_with("assets-notice", "RDR2.exe");
+    let game = game_with("assets-notice", NO_GAME);
     let ui = open_game(&game, SECTION_FILES);
     ui.invoke_section_chosen(SECTION_VEHICLES);
     assert_eq!(ui.get_section(), SECTION_VEHICLES);
@@ -285,7 +369,9 @@ fn pictures_lie_below_the_key_of_their_game() {
     for game in assets::GAMES {
         let mut v = asset("WEAPON_PISTOL", "", "pistol");
         (v.game, v.category) = (game, Category::Weapons);
-        assert_eq!(relative(&v), format!("{}/weapons/weapon_pistol.webp", game.key()));
+        // RDR2's are named by hash: the name may only get known later.
+        let name = if game == Game::Rdr2 { format!("{:08x}", v.hash()) } else { "weapon_pistol".to_owned() };
+        assert_eq!(relative(&v), format!("{}/weapons/{name}.webp", game.key()));
     }
 }
 
@@ -298,7 +384,7 @@ fn the_pack_banner_belongs_to_the_open_game() {
     let other = game_with("assets-pack-other", "RDR2.exe");
     let ui = open_game(&other, SECTION_FILES);
     assert_eq!(ui.get_asset_pack_state(), 0);
-    assert_eq!(ui.get_asset_game(), "");
+    assert_eq!(ui.get_asset_game(), "rdr2");
 }
 
 /// On a full disk (`/dev/full`) no file may stay behind that counts as a picture, and an older one is kept.

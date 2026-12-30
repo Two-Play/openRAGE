@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use crate::models::{LoadedModel, Look};
+use rage_formats::drawable::PaintLayer;
+
+use crate::models::{LoadedModel, Look, Surface};
 
 /// The colours of a combination (RGB): paint, rims, interior trim and dashboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,16 +116,25 @@ pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Pai
 pub struct Kinds {
     pub paint: f32,
     pub glass: f32,
+    /// Glass with a colour of its own.
+    pub lens: f32,
+    /// What gives off light.
+    pub glow: f32,
+}
+
+/// A linear value (0 to 1) as the byte screens and pictures have.
+pub(crate) fn encoded(linear: f32) -> u8 {
+    let v = if linear <= 0.003_130_8 { linear * 12.92 } else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
+    (v * 255.0).round() as u8
 }
 
 fn unit(c: [u8; 3], kind: f32) -> [f32; 4] {
     [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, kind]
 }
 
-/// The colour of the combination a shader takes, if any: paint on
-/// `vehicle_paint*` (secondary on `vehicle_paint2*`), the trim colour on the
-/// interior's (grey) textures, the dashboard colour on the dashboard's.
-/// GTA IV's paint is named after the colour it takes (see `rage_formats::wdr`).
+/// The colour of the combination a shader takes by its name, if any: paint on
+/// `vehicle_paint*` (secondary on `vehicle_paint2*`). GTA V's files say it for
+/// each shader ([`colour_of_layer`]). GTA IV's paint is named after the colour it takes (see `rage_formats::wdr`).
 pub fn colour_for(shader: &str, paint: &Paint) -> Option<[u8; 3]> {
     if let Some(colour) = shader.strip_prefix("gta_vehicle_paint") {
         return match colour {
@@ -136,13 +147,22 @@ pub fn colour_for(shader: &str, paint: &Paint) -> Option<[u8; 3]> {
         Some(paint.secondary)
     } else if shader.starts_with("vehicle_paint") {
         Some(paint.primary)
-    } else if shader.starts_with("vehicle_interior") {
-        paint.interior
-    } else if shader.starts_with("vehicle_dash") {
-        paint.dashboard
     } else {
         None
     }
+}
+
+/// The colour of the combination a shader of GTA V names; `None` for a number
+/// that is none of the combination's.
+fn colour_of_layer(layer: u8, paint: &Paint) -> Option<Option<[u8; 3]>> {
+    Some(match layer {
+        PaintLayer::PRIMARY => Some(paint.primary),
+        PaintLayer::SECONDARY => Some(paint.secondary),
+        PaintLayer::WHEELS => paint.wheels,
+        PaintLayer::INTERIOR => paint.interior,
+        PaintLayer::DASHBOARD => paint.dashboard,
+        _ => return None,
+    })
 }
 
 /// The name of a vehicle shader, empty for those that take nothing of a paint.
@@ -160,20 +180,36 @@ fn shader_name(hash: u32) -> &'static str {
         .unwrap_or_default()
 }
 
-/// Puts the colours of `paint` on the model's materials (see [`colour_for`])
+/// Puts the colours of `paint` on the model's materials (see [`colour_for`] and [`colour_of_layer`])
 /// and marks paint and glass with `kinds` (in the colour's fourth value),
 /// when given.
 pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: Option<Kinds>) {
     for (slot, m) in model.materials.iter().zip(look.materials.iter_mut()) {
         let name = shader_name(slot.name_hash);
-        let colour = paint.as_ref().and_then(|p| if slot.wheel { p.wheels } else { colour_for(name, p) });
+        let painted = slot.surface == Some(Surface::Paint);
+        let named = |p: &Paint| match slot.layer? {
+            PaintLayer::Vehicle(layer) => colour_of_layer(layer, p),
+            PaintLayer::Own(_) => Some(None),
+        };
+        let colour = paint.as_ref().and_then(|p| match () {
+            _ if let Some(colour) = named(p) => colour,
+            _ if slot.wheel => p.wheels,
+            _ if painted => Some(p.primary),
+            _ => colour_for(name, p),
+        });
         if let Some(c) = colour {
             m.tint = unit(c, m.tint[3]);
         }
         let kind = kinds.and_then(|k| {
             if slot.paint || name.starts_with("gta_vehicle_paint") {
                 Some(k.paint)
-            } else if name.trim_start_matches("gta_").starts_with("vehicle_vehglass") {
+            } else if slot.surface == Some(Surface::Lens) {
+                Some(k.lens)
+            } else if slot.surface == Some(Surface::Glow) {
+                Some(k.glow)
+            } else if slot.surface == Some(Surface::Glass)
+                || name.trim_start_matches("gta_").starts_with("vehicle_vehglass")
+            {
                 Some(k.glass)
             } else {
                 None

@@ -259,6 +259,50 @@ fn around_the_camera_no_more_models_are_wanted_than_are_shown_at_most() {
     assert_eq!((plan.draw.len(), names), (1, vec!["middle"]));
 }
 
+/// A row of houses that take over from one stand-in together.
+struct Row(usize);
+
+impl openrage_app::world::NearField for Row {
+    fn objects_near(&mut self, _: [f32; 3], _: f32) -> Vec<(String, Mat4)> {
+        Vec::new()
+    }
+
+    fn load(&self, _: &[String]) -> Vec<(String, openrage_app::models::LoadedModel)> {
+        Vec::new()
+    }
+
+    fn sight(&mut self, _: [f32; 3], _: f32) -> openrage_app::world::Sight {
+        use openrage_app::world::{Seen, Sight};
+        let house =
+            |i: usize| Seen { after: Some(0), ..Seen::alone(format!("house {i}"), at(i as f32, 0.0, 0.0), None) };
+        Sight { objects: (0..4).map(house).collect(), others: vec![("row".into(), at(0.0, 0.0, 0.0))], linked: true }
+    }
+
+    fn most(&self) -> usize {
+        self.0
+    }
+}
+
+#[test]
+fn around_the_camera_loaded_models_that_wait_for_others_are_not_idle() {
+    let mut a = Around::new(Box::new(Row(4)), 200.0);
+    let wanted = a.plan(&from(0.0), &|_| false, &|_| false).wanted;
+    let plan = a.plan(&from(0.0), &|m| m != wanted[3], &|_| false);
+    assert_eq!((plan.wanted, plan.waiting), (vec![wanted[3]], wanted[..3].to_vec()));
+    let plan = a.plan(&from(0.0), &|_| true, &|_| false);
+    assert_eq!((plan.draw.len(), plan.waiting.len()), (4, 0));
+}
+
+#[test]
+fn around_the_camera_nothing_waits_for_models_beyond_the_most() {
+    let mut a = Around::new(Box::new(Row(3)), 200.0);
+    let wanted = a.plan(&from(0.0), &|_| false, &|_| false).wanted;
+    assert_eq!(wanted.len(), 3);
+    let row = a.numbers["row"];
+    let plan = a.plan(&from(0.0), &|m| m == row || wanted.contains(&m), &|_| false);
+    assert_eq!((plan.draw.len(), plan.wanted.len(), plan.draw.contains_key(&row)), (3, 0, false));
+}
+
 #[test]
 fn around_the_camera_the_ground_is_wanted_before_what_stands_on_it() {
     let (mut a, _) = around(&[("near", 5.0), ("ground far", 150.0), ("ground near", 40.0)]);

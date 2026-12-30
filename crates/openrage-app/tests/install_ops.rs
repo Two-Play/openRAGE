@@ -7,8 +7,8 @@ use std::path::Path;
 
 use common::Scratch;
 use openrage_app::install::{
-    Dest, Op, WriteTarget, apply, apply_at, can_write_in_game, create_archive, differs_from_original, first_copy,
-    originals, put_loose, remove_loose, restore_original, set_write_target, split, undo_last, write_target,
+    Dest, Op, WriteTarget, apply, apply_at, apply_step, can_write_in_game, create_archive, differs_from_original,
+    first_copy, originals, put_loose, remove_loose, restore_original, set_write_target, split, undo_last, write_target,
 };
 use openrage_app::journal::{Journal, Kind};
 use rage_rpf::ArchiveWriter;
@@ -254,4 +254,23 @@ fn restoring_needs_a_kept_original() {
     assert_eq!(error_of(restore_original(game.path(), "pc/a.dat")), "no originals are kept for this game");
     game.write("mods/.keep", b"");
     assert_eq!(error_of(restore_original(game.path(), "pc/a.dat")), "no original of pc/a.dat is kept");
+}
+
+#[test]
+fn changes_to_two_archives_are_one_step_or_none() {
+    let g = fake_game("two-archives");
+    let other = std::fs::read(g.join("update/Update.rpf")).unwrap();
+    g.write("x64b.rpf", &other);
+    let set = |archive: &str| (format!("{archive}/new.txt"), Op::Set(b"new".to_vec()));
+    let dest = Dest::chosen(g.path());
+    let step = |changes| apply_step(g.path(), None, changes, "both", dest);
+    let there = || ["update/update.rpf", "x64b.rpf"].map(|a| read(g.path(), &format!("{a}/new.txt")).is_some());
+    assert_eq!(step(vec![set("update/update.rpf"), set("x64b.rpf")]).unwrap().len(), 2);
+    assert_eq!(there(), [true, true]);
+    undo_last(g.path()).unwrap();
+    assert_eq!(there(), [false, false]);
+    // The second fails: the first is taken back.
+    let missing = ("x64b.rpf/nothing.txt".to_owned(), Op::Remove);
+    assert!(step(vec![set("update/update.rpf"), missing]).is_err());
+    assert_eq!(there(), [false, false]);
 }

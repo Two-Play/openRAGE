@@ -13,6 +13,12 @@ use super::super::vehicles::Fields;
 use super::super::{Asset, Category, Stat};
 use super::{Folder, Models, Names, Texts, child, child_hash, field, items_of, label, list, value_hash};
 
+mod colours;
+mod fitted;
+mod liveries;
+
+pub(super) use liveries::of_vehicle as liveries;
+
 const METADATA: &str = "packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf";
 const HANDLING: &str = "data.rpf/data/vehiclehandling.#mt";
 const MODELS: &str = "levels.rpf/levels/americas/vehicles";
@@ -45,8 +51,10 @@ pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
     let wanted = files.par_iter().filter(|f| f.size <= LARGEST && metadata.mentions(f, VEHICLE));
     let found: Vec<Asset> = wanted
         .flat_map_iter(|file| {
-            let defined = metadata.xml(file).map(|xml| parse_vehicles(&xml, &names)).unwrap_or_default();
-            defined.into_iter().filter_map(|f| vehicle(f, &file.path, &models, &texts, &handling))
+            let xml = metadata.xml(file).unwrap_or_default();
+            let Ok(doc) = Document::parse(&xml) else { return Vec::new() };
+            let defined = parse_vehicles(&doc, &names).into_iter();
+            defined.filter_map(|f| vehicle(f, &file.path, &models, &texts, &handling)).collect()
         })
         .collect();
     let mut seen = std::collections::HashSet::new();
@@ -54,9 +62,8 @@ pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
 }
 
 /// The vehicles a file defines: their simple fields.
-fn parse_vehicles(xml: &str, names: &Names) -> Vec<Fields> {
-    let Ok(doc) = Document::parse(xml) else { return Vec::new() };
-    items_of(&doc, VEHICLE).map(|item| names.fields(item)).collect()
+fn parse_vehicles(doc: &Document, names: &Names) -> Vec<Fields> {
+    items_of(doc, VEHICLE).map(|item| names.fields(item)).collect()
 }
 
 /// The handling by the hash of its name: the simple fields the file gives it
@@ -95,7 +102,7 @@ fn vehicle(
     let extra = handling.get(&value_hash(&handling_id)).cloned().unwrap_or_default();
     let mut ids = vec![("handling".to_owned(), handling_id)];
     ids.extend(super::super::file_rows(model_path.as_ref(), meta_path));
-    Some(Asset {
+    let asset = Asset {
         category: Category::Vehicles,
         title,
         class: field(&fields, "vehicleClass").and_then(|c| label(c, "VC_")).unwrap_or_else(|| "other".to_owned()),
@@ -108,7 +115,8 @@ fn vehicle(
         extra,
         name,
         ..Asset::default()
-    })
+    };
+    Some(asset)
 }
 
 fn stats(fields: &Fields, handling: &Fields) -> Vec<Stat> {
@@ -138,7 +146,7 @@ mod tests {
              <vehicleMakeName>acme</vehicleMakeName><handlingId>SLED</handlingId>
              <vehicleClass>VC_OFF_ROAD</vehicleClass><type>VEHICLE_TYPE_CAR</type>
             </Item></Data></R>"#;
-        let vehicles = parse_vehicles(xml, &names);
+        let vehicles = parse_vehicles(&Document::parse(xml).unwrap(), &names);
         assert_eq!(vehicles.len(), 1);
         let handling = parse_handling(
             &format!(

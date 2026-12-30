@@ -20,11 +20,19 @@ const PLACEHOLDER: usize = 16;
 /// props may be that small by design: for them the newest model will do.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
     let mut first = None;
-    for path in asset.models() {
+    for (i, path) in asset.models().enumerate() {
         let mut model = models::load(game_dir, keys.clone(), path)?;
+        if asset.category == Category::Peds && model.is_streamed_ped() {
+            for older in asset.models().skip(i + 1) {
+                if let Ok(older) = models::load(game_dir, keys.clone(), older) {
+                    model.add_older_components(older);
+                }
+            }
+        }
+        model.add_dictionaries(older_textures(game_dir, keys.clone(), asset));
         if asset.category != Category::Vehicles {
-            model.add_dictionaries(older_textures(game_dir, keys.clone(), asset));
             crate::world::add_archetype_textures(game_dir, keys.clone(), path, &mut model);
+            super::tint::tint_props(&mut model);
         }
         if asset.category == Category::Weapons {
             super::tint::bake_palettes(&mut model);

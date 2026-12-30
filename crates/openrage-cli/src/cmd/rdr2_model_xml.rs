@@ -3,17 +3,19 @@
 use crate::*;
 use openrage_app::rdr2::model_xml::{self, ModelKind};
 
-use super::rdr2_model::read_template;
-
-/// The model at `path`: a loose resource file, else a path in the game.
+/// The Red Dead Redemption 2 file at `path`: a loose resource file, else a path in the game.
 fn read(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<rage_resource::Resource> {
-    let loose = Path::new(path);
-    if loose.is_file() {
-        let file = fs::read(loose).with_context(|| format!("reading {path}"))?;
-        return rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{path} is not a resource file"));
+    // Said before the file is read, which another game's may not even be.
+    let refused = || anyhow::anyhow!("{path}: only files of Red Dead Redemption 2 can be written as this XML");
+    if !Path::new(path).is_file() {
+        let node = rage_mods::resolve(game_dir, path, keys.clone())?.0;
+        if !matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
+            return Err(refused());
+        }
     }
-    let node = rage_mods::resolve(game_dir, path, keys)?.0;
-    Ok(read_template(node, path)?.1)
+    let found = openrage_app::obj::replace::source_or_loose(game_dir, keys, path, false)?;
+    found.rsc8.as_ref().ok_or_else(refused)?;
+    Ok(found.resource)
 }
 
 /// The XML of a `.ydr`, `.ydd` or `.yft`. With `out`, textures of its own go into a folder next to it, named

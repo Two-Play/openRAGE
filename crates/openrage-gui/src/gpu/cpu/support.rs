@@ -47,11 +47,15 @@ pub(super) fn project(m: &[f32; 16], p: [f32; 3]) -> [f32; 4] {
 
 /// The middle of a picture of `preview` without shading. `None` without a graphics adapter (CI).
 pub(super) fn seen(preview: &Arc<ModelPreview>) -> Option<[u8; 3]> {
+    seen_as(preview, &preview.loaded.default_look())
+}
+
+/// As [`seen`], with a look of its own.
+pub(super) fn seen_as(preview: &Arc<ModelPreview>, look: &openrage_app::models::Look) -> Option<[u8; 3]> {
     if !usable() {
         return None;
     }
-    let look = preview.loaded.default_look();
-    let item = SceneItem { preview, look: &look, model: math::IDENTITY, skin: None };
+    let item = SceneItem { preview, look, model: math::IDENTITY, skin: None };
     let around = Around { shading: Shading::Unlit, ..Around::default() };
     let picture = render_scene_pixels(&[item], &around, &camera(), 16, 16);
     // Freed now: at the end of the thread wgpu's own thread locals can be gone, which aborts the tests.

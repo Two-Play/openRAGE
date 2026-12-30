@@ -5,7 +5,10 @@
 import { Palette } from "std-widgets.slint";
 
 export global Theme {
-    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // Read from the palette's background, not from its color scheme: that one is
+    // "unknown" while the theme follows the system, light or dark.
+    property <color> window-background: Palette.background;
+    out property <bool> dark: window-background.to-hsv().value < 0.5;
 
     // Spacing scale
     out property <length> space-xs: 4px;

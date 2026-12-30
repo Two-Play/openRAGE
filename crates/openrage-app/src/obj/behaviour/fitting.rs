@@ -78,6 +78,49 @@ fn a_material_named_with_a_shader_number_uses_that_shader() {
 }
 
 #[test]
+fn the_chosen_shader_comes_before_the_one_an_export_named() {
+    let textures = no_textures();
+    let shader = |name: &str| rage_formats::drawable::Shader {
+        textures: vec![name.into()],
+        samplers: vec![(rage_formats::drawable::param::DIFFUSE_TEX, name.into())],
+        ..Default::default()
+    };
+    let shaders = [shader("paint"), shader("plate")];
+    let name = shaders[1].material_name(1);
+    for (chosen, goes_on) in [(None, 1), (Some(0), 0)] {
+        let target = Target::new(Place::Main, Vec::new(), vec![0, 1]).with_shaders(&shaders);
+        let mut fit = Fitter::with_targets(vec![target], Some(0), chosen, &textures).unwrap();
+        fit.level(vec![triangle(&name, &[""])]);
+        assert_eq!(fit.materials()[0].1.shader, goes_on, "{name}, {chosen:?}");
+    }
+}
+
+#[test]
+fn a_picture_of_the_game_is_written_whole_to_a_shader_that_shows_another() {
+    let picture = Picture { name: "plate".into(), width: 8, height: 8, rgba: vec![90; 256], colour_only: false };
+    let blank = rage_formats::ydr_write::texture_from_rgba("plate", 4, 4, &[255; 64]).unwrap();
+    let textures: HashMap<_, _> = [("a".to_string(), blank)].into();
+    let infos = vec![info(1, Some("paint"), true), info(2, Some("plate"), true)];
+    for (chosen, size) in [(1, Some(8)), (2, None)] {
+        let known =
+            Known { unchanged: [("a".into(), std::sync::Arc::new(picture.clone()))].into(), ..Known::default() };
+        let fit = Fitter::new(&[1, 2], Some(chosen), &textures).unwrap().with_shader_info(infos.clone());
+        let mut fit = fit.with_known(known);
+        fit.level(vec![triangle("a", &[""])]);
+        assert_eq!(fit.materials()[0].1.texture.as_ref().map(|t| t.width), size, "shader {chosen}");
+    }
+}
+
+#[test]
+fn only_the_exports_own_pictures_of_dirt_are_taken_for_them() {
+    let is = |name: &str| {
+        Picture { name: name.into(), width: 4, height: 4, rgba: vec![0; 64], colour_only: false }.is_dirt_of("decal")
+    };
+    assert!(is("decal_dirt_1_0_0") && is("decal_dirt_0_5_0_1"));
+    assert!(!is("decal") && !is("decal_dirt_") && !is("decal_dirt_new") && !is("road_dirt_1_0_0"));
+}
+
+#[test]
 fn a_material_named_after_a_shaders_texture_goes_on_that_shader() {
     let textures = no_textures();
     let infos = vec![info(1, Some("paint"), true), info(2, Some("plate"), true)];

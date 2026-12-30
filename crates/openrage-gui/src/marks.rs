@@ -4,8 +4,6 @@
 
 use std::collections::BTreeSet;
 
-use openrage_app::batch::Kind;
-
 use crate::*;
 
 /// The rows selected together, as indices into the listing's items.
@@ -83,49 +81,26 @@ pub(crate) fn picked(a: &App) -> Vec<usize> {
     if marked.is_empty() { a.selected.into_iter().collect() } else { marked }
 }
 
-/// What "Extract as" offers for an item: (textures as images, metadata as XML).
-/// Folders and archives may hold both; inside a texture dictionary, an audio
-/// container or the history there is nothing to convert this way.
-pub(crate) fn offers(listing: &Listing, item: &Item) -> (bool, bool) {
-    if !convertible(listing, item) {
-        return (false, false);
+/// What "Export to" converts of an item: the formats of a file, or for folders and archives, which may hold any
+/// type, all of the game's. Inside a texture dictionary, an audio container or the history there is nothing to
+/// convert this way.
+pub(crate) fn offers(listing: &Listing, item: &Item) -> Vec<Format> {
+    if matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History)
+        || item.mark == Some(Mark::Removed)
+    {
+        return Vec::new();
     }
-    if matches!(item.kind, ItemKind::Dir | ItemKind::Archive) {
-        return (true, true);
+    if item.kind.is_container() { file_types::all_exports() } else { file_types::exports(item).to_vec() }
+}
+
+/// The entries of an "Export to" menu for several files: the formats, and everything at once.
+pub(crate) fn export_menu(formats: &[Format]) -> ModelRc<SharedString> {
+    if formats.is_empty() {
+        return ModelRc::default();
     }
-    let kind = Kind::of(&item.name);
-    (kind == Some(Kind::Textures), kind == Some(Kind::Metadata))
-}
-
-/// Whether an item is something "Extract as" can work on at all.
-fn convertible(listing: &Listing, item: &Item) -> bool {
-    !matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History)
-        && item.mark != Some(Mark::Removed)
-}
-
-/// Whether "Extract as" offers models as glTF for an item: models, and folders and archives that may hold some.
-pub(crate) fn offers_models(listing: &Listing, item: &Item) -> bool {
-    offers_kind(listing, item, Kind::Model)
-}
-
-/// Whether "Export to" offers audio as WAV for an item: audio containers, and folders and archives that may hold
-/// some.
-pub(crate) fn offers_audio(listing: &Listing, item: &Item) -> bool {
-    offers_kind(listing, item, Kind::Audio)
-}
-
-/// Whether "Export to" offers openFormats for an item: GTA V models, texture dictionaries and audio containers,
-/// and folders and archives that may hold some.
-pub(crate) fn offers_openformats(listing: &Listing, item: &Item) -> bool {
-    convertible(listing, item)
-        && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive)
-            || openrage_app::openformats::Kind::of_game_file(&item.name).is_some()
-            || exports::is_gta5_audio(listing, item))
-}
-
-fn offers_kind(listing: &Listing, item: &Item, kind: Kind) -> bool {
-    convertible(listing, item)
-        && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive) || Kind::of(&item.name) == Some(kind))
+    let all = (formats.len() > 1).then_some("all");
+    let keys: Vec<SharedString> = formats.iter().map(|f| f.key()).chain(all).map(SharedString::from).collect();
+    ModelRc::new(VecModel::from(keys))
 }
 
 /// Ctrl+click (`range` false) or Shift+click on visible row `row`.
@@ -170,25 +145,18 @@ struct Shown {
     /// Per visible row: whether it is marked.
     rows: Vec<bool>,
     count: usize,
-    textures: bool,
-    xml: bool,
-    models: bool,
-    audio: bool,
-    openformats: bool,
+    /// What "Export to" offers for the marked files together.
+    formats: Vec<Format>,
 }
 
 fn shown(a: &App) -> Shown {
     let Some(listing) = &a.listing else { return Shown::default() };
     let marked: BTreeSet<usize> = a.marks.items(listing).into_iter().collect();
-    let offered: Vec<(bool, bool)> = marked.iter().map(|&i| offers(listing, &listing.items[i])).collect();
+    let offered: Vec<Vec<Format>> = marked.iter().map(|&i| offers(listing, &listing.items[i])).collect();
     Shown {
         rows: a.visible.iter().map(|i| marked.contains(i)).collect(),
         count: marked.len(),
-        textures: offered.iter().any(|o| o.0),
-        xml: offered.iter().any(|o| o.1),
-        models: marked.iter().any(|&i| offers_models(listing, &listing.items[i])),
-        audio: marked.iter().any(|&i| offers_audio(listing, &listing.items[i])),
-        openformats: marked.iter().any(|&i| offers_openformats(listing, &listing.items[i])),
+        formats: Format::ALL.into_iter().filter(|f| offered.iter().any(|o| o.contains(f))).collect(),
     }
 }
 
@@ -206,11 +174,7 @@ pub(crate) fn show(ui: &AppWindow, announce: bool) {
         }
     }
     ui.set_marked_count(shown.count as i32);
-    ui.set_marked_textures(shown.textures);
-    ui.set_marked_xml(shown.xml);
-    ui.set_marked_models(shown.models);
-    ui.set_marked_audio(shown.audio);
-    ui.set_marked_openformats(shown.openformats);
+    ui.set_marked_exports(export_menu(&shown.formats));
     if shown.count > 0 {
         ui.set_can_extract(true);
     }

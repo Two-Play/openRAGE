@@ -77,3 +77,19 @@ fn a_tag_unknown_to_both_skeletons_falls_back_to_the_head_or_the_root() {
     fit_to_skeleton(&mut parts, &headless);
     assert_eq!(parts[0].1.meshes[0].bone_indices[0], [0; 4]);
 }
+
+#[test]
+fn a_red_dead_redemption_2_part_says_whom_it_fits() {
+    use crate::models::{base_of_build, ped_of_part};
+    let base = |stem: &str| stem.split('_').find_map(base_of_build);
+    assert_eq!(base("uppertorso_mr1_018"), Some("meta_base_male.yft"));
+    assert_eq!(base("skirt_fr1_002"), Some("meta_base_female.yft"));
+    assert_eq!(base("mp_saddlecombo_hr1_011"), Some("meta_base_horse_01.yft"));
+    assert_eq!(base("player_zero_boot_016"), None);
+    let peds = ["CS_MP", "CS_MP_Gus", "CS_MP_Gus_Macmillan", "Player"]
+        .map(|name| crate::metaped::Ped { name: name.into(), base: "META_Base_Male".into() });
+    let ped = |stem: &str| ped_of_part(&peds, &stem.split('_').collect::<Vec<_>>()).map(|p| p.name.as_str());
+    assert_eq!(ped("cs_mp_gus_macmillan_ms1_belt_000"), Some("CS_MP_Gus_Macmillan"));
+    assert_eq!(ped("cs_mp_gustav_ms1_belt_000"), Some("CS_MP"));
+    assert_eq!(ped("player_zero_boot_016"), None, "one word is no ped's name");
+}

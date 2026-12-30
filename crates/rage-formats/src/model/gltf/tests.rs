@@ -248,6 +248,21 @@ fn attributes_are_written_when_a_mesh_has_them() {
 }
 
 #[test]
+fn a_palettes_colours_are_a_colour_a_viewer_multiplies_with() {
+    let mut mesh = triangle_mesh(0);
+    mesh.colors = vec![[0.0, 0.0, 1.0, 1.0]; 3];
+    mesh.tints = vec![[255, 0, 188, 255]; 3];
+    let (json, bin) = split(&write_glb(&single(vec![mesh.clone()], vec![shader(&[])]), "m", &|_| None));
+    assert!(json.contains("\"COLOR_0\"") && json.contains(VERTEX_DATA), "the file's own stay: {json}");
+    let [r, g, b, a] = std::array::from_fn(|i| f32::from_le_bytes(bin[36 + i * 4..40 + i * 4].try_into().unwrap()));
+    assert_eq!((r, g, a), (1.0, 0.0, 1.0));
+    assert!((b - 0.5).abs() < 0.01, "{b} is not sRGB");
+    mesh.tints = vec![[255, 0, 188, 0]; 3];
+    let (json, _) = split(&write_glb(&single(vec![mesh], vec![shader(&[])]), "m", &|_| None));
+    assert!(!json.contains("\"COLOR_0\""), "those of an overlay are not the picture's");
+}
+
+#[test]
 fn attributes_of_the_wrong_length_are_left_out() {
     let mut mesh = triangle_mesh(0);
     mesh.normals = vec![[0.0, 0.0, 1.0]; 2];
@@ -293,7 +308,7 @@ fn a_textured_material_embeds_the_texture_as_png() {
     assert!(json.contains("\"images\":[{\"name\":\"body\",\"bufferView\":0,\"mimeType\":\"image/png\"}]"), "{json}");
     assert!(json.contains("\"textures\":[{\"source\":0,\"sampler\":0}]"), "{json}");
     assert!(json.contains("\"samplers\":[{\"magFilter\":9729"), "{json}");
-    assert!(json.contains("\"name\":\"body\",\"pbrMetallicRoughness\""), "the material is named for its texture");
+    assert!(json.contains("\"name\":\"body#0\",\"pbrMetallicRoughness\""), "the material is named for its texture");
     let png = crate::png(2, 2, &texture.to_rgba().unwrap()).unwrap();
     assert!(bin.windows(png.len()).any(|w| w == png), "the PNG is in the binary chunk");
 }
@@ -315,7 +330,7 @@ fn a_missing_texture_leaves_the_material_untextured() {
     let d = single(vec![triangle_mesh(0)], vec![shader(&[(param::DIFFUSE_TEX, "gone")])]);
     let (json, _) = split(&write_glb(&d, "car", &|_| None));
     assert!(!json.contains("baseColorTexture") && !json.contains("\"images\""), "{json}");
-    assert!(json.contains("\"name\":\"gone\""), "still named for its texture: {json}");
+    assert!(json.contains("\"name\":\"gone#0\""), "still named for its texture: {json}");
 }
 
 #[test]
@@ -327,10 +342,13 @@ fn a_texture_that_cannot_be_decoded_leaves_the_material_untextured() {
 }
 
 #[test]
-fn a_material_without_a_texture_is_named_after_the_drawable_and_shader() {
+fn a_material_without_a_texture_is_named_after_its_shader() {
     let d = single(vec![triangle_mesh(1)], vec![shader(&[]), shader(&[])]);
     let (json, _) = split(&write_glb(&d, "van", &|_| None));
-    assert!(json.contains("\"name\":\"van_shader_0\"") && json.contains("\"name\":\"van_shader_1\""), "{json}");
+    assert!(
+        json.contains("\"name\":\"Shader_00000001#0\"") && json.contains("\"name\":\"Shader_00000001#1\""),
+        "{json}"
+    );
     assert!(json.contains("\"metallicFactor\":0,\"roughnessFactor\":0.8"));
     assert!(json.contains("\"alphaMode\":\"MASK\",\"alphaCutoff\":0.3,\"doubleSided\":true"));
 }

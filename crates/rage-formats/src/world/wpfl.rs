@@ -32,6 +32,10 @@
 //!   [`ParticleRule`]), the shader at `0x678` (name `0x04`, technique `0x08`,
 //!   variables at `0x14` with a u16 count at `0x18`; the texture variable has
 //!   `6` in the top byte of `0x10` and the texture's name at `0x24`).
+//!
+//! `gta_entity.wpfl` and `gta_script.wpfl` have resource type 27. Only their
+//! effect and particle rules differ (see `Layout`): the properties and
+//! events are the same, without the properties `0x1F` and `0x21`.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -43,6 +47,52 @@ use read::{RuleIndex, read_effects, read_models, read_rules, read_textures};
 
 /// Resource type of the effect lists cutscenes use (`gta_core`, the episodes').
 pub const TYPE: u32 = 36;
+/// Resource type of the other two (`gta_entity`, `gta_script`), whose particle and effect rules are laid out
+/// differently.
+pub const TYPE_OLD: u32 = 27;
+
+/// Where the fields of particle and effect rules are.
+struct Layout {
+    particle_name: u64,
+    /// The name of the particle's kind.
+    kind: u64,
+    /// Highest start frame and last frame.
+    frames: u64,
+    /// Columns and rows of the texture.
+    sheet: u64,
+    /// The first keyframe property of a sprite, and their number.
+    properties: (u64, u64),
+    shader: u64,
+    effect_name: u64,
+    /// Pointer to the events, with their number.
+    events: u64,
+}
+
+const LAYOUT: Layout = Layout {
+    particle_name: 0x124,
+    kind: 0x128,
+    frames: 0x174,
+    sheet: 0x17C,
+    properties: (0x198, 24),
+    shader: 0x678,
+    effect_name: 0xF8,
+    events: 0x130,
+};
+
+const LAYOUT_OLD: Layout = Layout {
+    particle_name: 0x120,
+    kind: 0x124,
+    frames: 0x154,
+    sheet: 0x5E8,
+    properties: (0x170, 22),
+    shader: 0x5F0,
+    effect_name: 0x08,
+    events: 0x104,
+};
+
+fn layout(res: &Resource) -> &'static Layout {
+    if res.version == TYPE_OLD { &LAYOUT_OLD } else { &LAYOUT }
+}
 
 const ROOT: u64 = Resource::ROOT;
 const MAX_ENTRIES: u64 = 8192;
@@ -334,7 +384,7 @@ fn emitter(res: &Resource, at: u64) -> Result<EmitterRule, ResourceError> {
 
 /// The particle kind name, lower case.
 fn kind_name(res: &Resource, at: u64) -> Result<String, ResourceError> {
-    let kind_bytes = res.bytes(at + 0x128, 16)?;
+    let kind_bytes = res.bytes(at + layout(res).kind, 16)?;
     Ok(kind_bytes.iter().take_while(|&&b| b != 0).map(|&b| b as char).collect::<String>().to_ascii_lowercase())
 }
 
@@ -363,11 +413,12 @@ fn sprite_texture(res: &Resource, shader: u64) -> Result<Option<String>, Resourc
 }
 
 fn sprite_frames(res: &Resource, at: u64) -> Result<Frames, ResourceError> {
+    let Layout { frames, sheet, .. } = layout(res);
     Ok(Frames {
-        start_max: res.u32(at + 0x174)?,
-        last: res.u32(at + 0x178)?,
-        columns: res.u32(at + 0x17C)?.clamp(1, 64),
-        rows: res.u32(at + 0x180)?.clamp(1, 64),
+        start_max: res.u32(at + frames)?,
+        last: res.u32(at + frames + 4)?,
+        columns: res.u32(at + sheet)?.clamp(1, 64),
+        rows: res.u32(at + sheet + 4)?.clamp(1, 64),
     })
 }
 
@@ -375,11 +426,12 @@ fn sprite_frames(res: &Resource, at: u64) -> Result<Frames, ResourceError> {
 fn read_sprite(res: &Resource, at: u64, rule: &mut ParticleRule) -> Result<(), ResourceError> {
     rule.additive = res.u32(at + 0x104)? == 7;
     rule.frames = sprite_frames(res, at)?;
-    for k in 0..24 {
-        let p = at + 0x198 + k * 0x34;
+    let (first, count) = layout(res).properties;
+    for k in 0..count {
+        let p = at + first + k * 0x34;
         rule.properties.push((res.u32(p + 0x28)?, keyframes(res, p)?));
     }
-    let shader = at + 0x678;
+    let shader = at + layout(res).shader;
     rule.shader = string_at(res, shader + 0x04)?;
     rule.technique = string_at(res, shader + 0x08)?;
     rule.texture = sprite_texture(res, shader)?;
@@ -388,7 +440,7 @@ fn read_sprite(res: &Resource, at: u64, rule: &mut ParticleRule) -> Result<(), R
 
 fn particle(res: &Resource, at: u64) -> Result<ParticleRule, ResourceError> {
     let kind_name = kind_name(res, at)?;
-    let mut rule = ParticleRule { name: string_at(res, at + 0x124)?, ..Default::default() };
+    let mut rule = ParticleRule { name: string_at(res, at + layout(res).particle_name)?, ..Default::default() };
     match kind_name.as_str() {
         "ptxsprite" => {}
         "ptxmodel" => {
@@ -401,13 +453,10 @@ fn particle(res: &Resource, at: u64) -> Result<ParticleRule, ResourceError> {
     Ok(rule)
 }
 
-/// Reads an effect list (resource type [`TYPE`]).
+/// Reads an effect list (resource type [`TYPE`] or [`TYPE_OLD`]).
 pub fn parse(res: &Resource) -> Result<EffectList, ResourceError> {
-    if res.version != TYPE {
-        return Err(bad(format!(
-            "effect lists of resource type {} are not supported (only {TYPE}, the one cutscenes use)",
-            res.version
-        )));
+    if !matches!(res.version, TYPE | TYPE_OLD) {
+        return Err(bad(format!("a resource of type {} is not an effect list", res.version)));
     }
     let mut out = EffectList::default();
     read_textures(res, &mut out)?;
@@ -561,7 +610,7 @@ mod tests {
     #[test]
     fn rejects_other_resource_types() {
         let mut res = sample();
-        res.version = 27;
+        res.version = 35;
         assert!(parse(&res).is_err());
     }
 

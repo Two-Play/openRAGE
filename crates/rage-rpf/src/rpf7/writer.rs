@@ -130,6 +130,8 @@ enum Item {
     Raw(RawEntry),
     /// Copied verbatim from another archive while writing (no full copy in memory).
     Copy(Arc<Rpf7>, EntryId),
+    /// An archive written into this one, and its length.
+    Archive(Box<ArchiveWriter>, u32),
 }
 
 impl Item {
@@ -137,12 +139,16 @@ impl Item {
         match self {
             Item::Raw(r) => Ok(r.meta()),
             Item::Copy(rpf, id) => existing_meta(rpf, *id, path),
+            Item::Archive(_, len) => {
+                Ok(Meta::Binary { stored_len: *len, compressed: false, size: *len, encrypted: false })
+            }
         }
     }
 
     fn bytes(&self) -> Result<std::borrow::Cow<'_, [u8]>, RpfError> {
         Ok(match self {
             Item::Raw(r) => r.data().into(),
+            Item::Archive(w, _) => w.build()?.into(),
             Item::Copy(rpf, id) => match rpf.read_raw_entry(*id)? {
                 RawEntry::Binary { data, .. } | RawEntry::Resource { data, .. } => data.into(),
             },
@@ -186,6 +192,13 @@ impl ArchiveWriter {
         self.insert(path, Item::Copy(rpf, id));
     }
 
+    /// Adds or replaces an archive that is written while this one is (not held in memory).
+    pub fn add_archive(&mut self, path: &str, archive: ArchiveWriter) -> Result<(), RpfError> {
+        let len = u32::try_from(archive.measure()?).map_err(|_| err("archive larger than 4 GiB"))?;
+        self.insert(path, Item::Archive(Box::new(archive), len));
+        Ok(())
+    }
+
     /// Adds or replaces a plain file (see [`file_entry`]).
     pub fn add_file(&mut self, path: &str, data: Vec<u8>) -> Result<(), RpfError> {
         let entry = file_entry(path, data)?;
@@ -218,6 +231,26 @@ impl ArchiveWriter {
         self.entries.is_empty()
     }
 
+    /// [`Self::write_to`] for an archive inside another (the writer's type would grow with each level).
+    fn write_nested(&self, mut out: &mut dyn Write) -> Result<u64, RpfError> {
+        self.write_to(&mut out)
+    }
+
+    /// The length the archive will have.
+    pub fn measure(&self) -> Result<u64, RpfError> {
+        let Plan { header, order, metas } = self.lay_out()?;
+        let data: u64 = order.iter().map(|&fi| u64::from(metas[fi].len()).div_ceil(BLOCK) * BLOCK).sum();
+        Ok(header.len() as u64 + data)
+    }
+
+    fn lay_out(&self) -> Result<Plan, RpfError> {
+        let items: Vec<&(String, Item)> = self.entries.values().collect();
+        let metas: Vec<Meta> = items.iter().map(|(p, it)| it.meta(p)).collect::<Result<_, _>>()?;
+        let dirs: Vec<&str> = self.dirs.values().map(String::as_str).collect();
+        let (header, order) = layout(&items, &metas, &dirs)?;
+        Ok(Plan { header, order, metas })
+    }
+
     /// Serializes the archive into memory.
     pub fn build(&self) -> Result<Vec<u8>, RpfError> {
         let mut out = Vec::new();
@@ -228,17 +261,27 @@ impl ArchiveWriter {
     /// Streams the archive to `out`; copied entries are read one at a time.
     /// Returns the number of bytes written.
     pub fn write_to<W: Write>(&self, out: &mut W) -> Result<u64, RpfError> {
+        let Plan { header, order, metas } = self.lay_out()?;
         let items: Vec<&(String, Item)> = self.entries.values().collect();
-        let metas: Vec<Meta> = items.iter().map(|(p, it)| it.meta(p)).collect::<Result<_, _>>()?;
-        let dirs: Vec<&str> = self.dirs.values().map(String::as_str).collect();
-        let (header, order) = layout(&items, &metas, &dirs)?;
         let mut sink = Counting { out, written: 0 };
         sink.put(&header)?;
         for fi in order {
-            sink.put_entry(&items[fi].1.bytes()?, metas[fi])?;
+            match &items[fi].1 {
+                // Its length is a whole number of blocks.
+                Item::Archive(w, _) => sink.written += w.write_nested(sink.out)?,
+                item => sink.put_entry(&item.bytes()?, metas[fi])?,
+            }
         }
         Ok(sink.written)
     }
+}
+
+/// How an archive is written: its header, the order of the entries' data behind it, and what the table says of
+/// each entry.
+struct Plan {
+    header: Vec<u8>,
+    order: Vec<usize>,
+    metas: Vec<Meta>,
 }
 
 /// The header (table of contents, padded to a block) with the real

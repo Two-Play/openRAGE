@@ -30,8 +30,12 @@ pub(crate) struct AwcTarget {
 pub(crate) enum Locked {
     /// Streamed audio of a kind that is not written yet.
     Stream,
-    /// Red Dead Redemption 2 and GTA VI.
+    /// A container in a layout that is not written.
     OtherGame,
+    /// GTA VI: a container with a table that is not understood.
+    UnknownTable,
+    /// Red Dead Redemption 2 and GTA VI: its sounds can be replaced, but none can be added or deleted.
+    Rdr2,
     /// An ADPCM stream: its channels can be replaced, but no sound can be added or deleted.
     StreamChannels,
 }
@@ -42,14 +46,15 @@ impl Locked {
         match reason {
             None => 0,
             Some(Self::Stream) => 1,
-            Some(Self::OtherGame) => 2,
+            Some(Self::OtherGame | Self::UnknownTable) => 2,
             Some(Self::StreamChannels) => 3,
+            Some(Self::Rdr2) => 4,
         }
     }
 
     /// Whether a sound of the container can be given new audio.
     pub(crate) fn can_replace(reason: Option<Self>) -> bool {
-        matches!(reason, None | Some(Self::StreamChannels))
+        matches!(reason, None | Some(Self::StreamChannels | Self::Rdr2))
     }
 
     fn reason(self, name: &str) -> String {
@@ -58,7 +63,14 @@ impl Locked {
                 "{name} is streamed audio (music, radio, cutscenes): it can be played and saved as WAV, but not \
                  changed yet."
             ),
-            Self::OtherGame => format!("{name} cannot be changed: only GTA V audio containers can."),
+            Self::OtherGame => {
+                format!("{name} cannot be changed: its layout is not one OpenRAGE writes.")
+            }
+            Self::UnknownTable => format!(
+                "{name} cannot be changed: it has a number for every sound that is not understood yet and may have to fit \
+                 the audio."
+            ),
+            Self::Rdr2 => format!("Sounds of {name} can be replaced, but not added or deleted."),
             Self::StreamChannels => format!(
                 "{name} is streamed audio: its channels can be replaced, but sounds cannot be added or deleted."
             ),
@@ -69,10 +81,14 @@ impl Locked {
 /// Whether the sounds of `awc` (of the game in `game_dir`) can be changed, or why not.
 pub(crate) fn locked(awc: &Awc, game_dir: Option<&Path>) -> Option<Locked> {
     use rage_formats::awc::WriteError;
-    if game_dir
-        .is_some_and(|d| matches!(openrage_app::detect::game_of(d, &["rdr2", "gta6"]), Some(Game::Rdr2 | Game::Gta6)))
-    {
-        return Some(Locked::OtherGame);
+    let game = game_dir.and_then(|d| openrage_app::detect::game_of(d, &["rdr2", "gta6"]));
+    if let Some(Game::Rdr2 | Game::Gta6) = game {
+        return Some(match awc.writable_rdr2() {
+            Ok(()) => Locked::Rdr2,
+            Err(WriteError::Stream) => Locked::Stream,
+            Err(WriteError::UnknownTable) => Locked::UnknownTable,
+            Err(_) => Locked::OtherGame,
+        });
     }
     if awc.stream_format.is_some() {
         return match awc.stream_writable() {
@@ -482,7 +498,8 @@ pub(crate) fn replaces_sounds(name: &str, file: &Path) -> bool {
 
 /// Replace… with a WAV or `.oac` file on an `.awc` entry (`vpath`, `name`) of the archive folder shown.
 pub(crate) fn replace_entry(ui: &AppWindow, vpath: &str, name: &str, file: PathBuf) {
-    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay_name())));
+    let overlay = overlay_name();
+    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay)));
     match place {
         Some(Ok(place)) => {
             let target = AwcTarget { vpath: vpath.to_owned(), name: name.to_owned(), place, to: WavsTo::Named(None) };
@@ -509,6 +526,11 @@ fn offer(ui: &AppWindow, target: AwcTarget, source: Source) {
     });
 }
 
+/// Whether sounds of the game's containers are only replaced, never added (Red Dead Redemption 2 and GTA VI).
+fn replaces_only(game_dir: &Path) -> bool {
+    openrage_app::detect::game_of(game_dir, &["rdr2", "gta6"]).is_some()
+}
+
 /// The container as the game sees it (mods included) with the new sounds (on the calling thread).
 fn convert(
     game_dir: &Path,
@@ -518,6 +540,9 @@ fn convert(
 ) -> anyhow::Result<Replaced> {
     let awc = openrage_app::audio::load(game_dir, keys, &target.vpath)?;
     let wavs = match source {
+        Source::Oac(_) if replaces_only(game_dir) => {
+            anyhow::bail!("openFormats containers (.oac) are GTA V's: use the WAV files next to it")
+        }
         Source::Oac(path) => return replace::replace_with_oac(&awc, &target.name, path),
         Source::Wavs(wavs) => wavs,
     };
@@ -526,6 +551,9 @@ fn convert(
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let data = std::fs::read(path).map_err(|e| anyhow::anyhow!("cannot read {name}: {e}"))?;
         files.push((name, data));
+    }
+    if replaces_only(game_dir) {
+        return replace::replace_rdr2(&awc, &target.name, &files, target.to);
     }
     replace::replace_with_wavs(&awc, &target.name, &files, target.to)
 }

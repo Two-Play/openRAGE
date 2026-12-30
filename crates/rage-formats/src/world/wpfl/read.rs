@@ -51,9 +51,9 @@ fn effect_rule(
     index: &RuleIndex,
     other_events: &mut usize,
 ) -> Result<EffectRule, ResourceError> {
-    let mut rule = EffectRule { name: string_at(res, p + 0xF8)?, events: Vec::new() };
-    let list = ptr(res, p + 0x130)?;
-    let count = res.u16(p + 0x134)? as u64;
+    let mut rule = EffectRule { name: string_at(res, p + layout(res).effect_name)?, events: Vec::new() };
+    let list = ptr(res, p + layout(res).events)?;
+    let count = res.u16(p + layout(res).events + 4)? as u64;
     if count > MAX_EVENTS {
         return Err(bad(format!("{}: implausible {count} events", rule.name)));
     }

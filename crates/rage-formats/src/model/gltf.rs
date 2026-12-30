@@ -167,10 +167,11 @@ pub fn write_glb_scene<'a>(
     lookup: &dyn Fn(usize, &str) -> Option<&'a Texture>,
     material: &dyn Fn(usize, usize) -> Option<[f32; 4]>,
 ) -> Vec<u8> {
-    write_glb_scene_with_skins(name, drawables, nodes, lookup, material, &|_| None)
+    write_scene(name, (drawables, nodes), &Inputs { lookup, material, numbered: false }, &|_| None)
 }
 
-/// Writes a model scene, resolving the skeleton that each drawable's indices refer to.
+/// Writes a model scene, resolving the skeleton that each drawable's indices refer to. Its materials are
+/// named with their shader's number ([`Shader::material_name`]), so that the file can be imported again.
 pub fn write_glb_scene_with_skins<'a, 's>(
     name: &str,
     drawables: &[(&str, &Drawable)],
@@ -179,7 +180,15 @@ pub fn write_glb_scene_with_skins<'a, 's>(
     material: &dyn Fn(usize, usize) -> Option<[f32; 4]>,
     skeleton: &dyn Fn(usize) -> Option<&'s Skeleton>,
 ) -> Vec<u8> {
-    let inputs = Inputs { lookup, material };
+    write_scene(name, (drawables, nodes), &Inputs { lookup, material, numbered: true }, skeleton)
+}
+
+fn write_scene<'s>(
+    name: &str,
+    (drawables, nodes): (&[(&str, &Drawable)], &[Node]),
+    inputs: &Inputs,
+    skeleton: &dyn Fn(usize) -> Option<&'s Skeleton>,
+) -> Vec<u8> {
     let mut parts = SceneParts::default();
     let mut meshes_json = Vec::new();
     let mut mesh_of = vec![[None; 2]; drawables.len()];
@@ -189,9 +198,9 @@ pub fn write_glb_scene_with_skins<'a, 's>(
         if !nodes.iter().any(|n| n.mesh == di) {
             continue;
         }
-        let material_of = parts.materials_of(&inputs, (di, dname), d);
+        let material_of = parts.materials_of(inputs, (di, dname), d);
         let rig = skeleton(di).filter(|rig| !rig.bones.is_empty());
-        let primitives = parts.primitives(&inputs, di, d, &material_of, rig);
+        let primitives = parts.primitives(inputs, di, d, &material_of, rig);
         for (group, primitives) in primitives.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
             mesh_of[di][group] = Some(meshes_json.len());
             meshes_json.push(format!("{{\"name\":\"{}\",\"primitives\":[{}]}}", esc(dname), primitives.join(",")));
@@ -257,6 +266,13 @@ fn placement_nodes(
             continue;
         }
         children.push((nodes_json.len() + 1).to_string());
+        // Bound to joints that are there already: one node, as an empty one above it would only be in the way.
+        if let (None, Some(mesh), Some(bind)) = (rigid, skinned, binds[n.mesh])
+            && let Some(skin) = skins.find(bind.rig, &n.transform)
+        {
+            nodes_json.push(format!("{{\"name\":\"{}\",\"mesh\":{mesh},\"skin\":{skin}}}", esc(&n.name)));
+            continue;
+        }
         let mesh = rigid.map(|i| format!(",\"mesh\":{i}")).unwrap_or_default();
         let placement = format!("\"name\":\"{}\",\"matrix\":[{}]{mesh}", esc(&n.name), matrix_json(&n.transform));
         if let (Some(mesh), Some(bind)) = (skinned, binds[n.mesh]) {
@@ -306,6 +322,8 @@ fn push_skinned_nodes<'s>(
 struct Inputs<'s, 'a> {
     lookup: &'s dyn Fn(usize, &str) -> Option<&'a Texture>,
     material: &'s dyn Fn(usize, usize) -> Option<[f32; 4]>,
+    /// Materials are named with their shader's number.
+    numbered: bool,
 }
 
 /// The binary data and the JSON fragments of the scene's materials and textures.
@@ -349,11 +367,14 @@ impl SceneParts {
         {
             pbr.push_str(&format!(",\"baseColorTexture\":{{\"index\":{ti}}}"));
         }
-        let label = tex_name.unwrap_or_else(|| format!("{dname}_shader_{si}"));
-        // Skin shaders keep other data in the texture's alpha.
+        let label = if inputs.numbered {
+            shader.material_name(si)
+        } else {
+            tex_name.unwrap_or_else(|| format!("{dname}_shader_{si}"))
+        };
         let alpha = if let Some(MaskDecal::Dirt(_)) = shader.decal {
             "\"alphaMode\":\"BLEND\""
-        } else if crate::shaders::alpha_is_not_opacity(shader.name_hash) {
+        } else if shader.is_solid() {
             "\"alphaMode\":\"OPAQUE\""
         } else {
             "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.3"
@@ -492,7 +513,10 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
         let colours: Vec<[f32; 4]> =
             (0..mesh.positions.len()).map(|i| mesh.colors.get(i).copied().unwrap_or([0.0, 0.0, 0.0, 1.0])).collect();
         attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&colours, "VEC4", false)));
-    } else if mesh.colors.len() == mesh.positions.len() {
+    } else if let Some(tints) = linear_tints(mesh) {
+        attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&tints, "VEC4", false)));
+    }
+    if !dirt && mesh.colors.len() == mesh.positions.len() {
         attrs.push_str(&format!(",\"{VERTEX_DATA}\":{}", b.floats(&mesh.colors, "VEC4", false)));
     }
     if skinned {
@@ -504,6 +528,16 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
     let idx = b.indices(&mesh.indices);
     let material = material.map(|m| format!(",\"material\":{m}")).unwrap_or_default();
     format!("{{\"attributes\":{{{attrs}}},\"indices\":{idx}{material}}}")
+}
+
+/// The colours the base picture is multiplied with ([`Mesh::tints`]), as glTF has them: not sRGB.
+fn linear_tints(mesh: &Mesh) -> Option<Vec<[f32; 4]>> {
+    let linear = |v: u8| match f32::from(v) / 255.0 {
+        v if v <= 0.04045 => v / 12.92,
+        v => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    let base = mesh.tints.len() == mesh.positions.len() && mesh.tints.first()?[3] > 0;
+    base.then(|| mesh.tints.iter().map(|[r, g, b, _]| [linear(*r), linear(*g), linear(*b), 1.0]).collect())
 }
 
 fn normalized_skin(mesh: &Mesh) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {

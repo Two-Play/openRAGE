@@ -77,16 +77,29 @@ pub(crate) struct Pending {
     select: Option<String>,
     /// Instead of the files: an entry and its new content (an audio container with new sounds).
     replace: Option<(String, Vec<u8>)>,
+    /// Instead of the files: what was copied or cut in the file list.
+    paste: Option<clipboard_ui::Job>,
 }
 
 impl Pending {
+    /// Pastes what was copied instead of copying dropped files.
+    pub(crate) fn pasting(offer: Offer, job: clipboard_ui::Job) -> Self {
+        Self { files: Vec::new(), what: String::new(), offer, select: None, replace: None, paste: Some(job) }
+    }
+
     /// Writes `data` over the entry `name` of the place instead of copying files, then selects the row `select`.
     pub(crate) fn replacing(what: String, offer: Offer, name: String, data: Vec<u8>, select: Option<String>) -> Self {
-        Self { files: Vec::new(), what, offer, select, replace: Some((name, data)) }
+        Self { files: Vec::new(), what, offer, select, replace: Some((name, data)), paste: None }
     }
 }
 
+/// GTA VI: neither its archives nor its folder are changed.
+const GTA6_GAME: &str = "OpenRAGE never changes GTA VI's own files.";
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
+
+/// Files whose path is not known are listed in the folder `hash`.
+const RDR2_UNNAMED: &str = "The real path of this file is not known, and Lenny's Mod Loader finds replacements by their path. The game's own \
+     files can be changed instead.";
 
 /// The overlay folder's own path below `vpath`, if `vpath` lies in it (`mods/x64/data` → `x64/data`).
 pub(crate) fn strip_overlay(vpath: &str, overlay: &str) -> Option<String> {
@@ -107,9 +120,10 @@ pub(crate) fn place_of(listing: &Listing, overlay: &str) -> Result<Place, &'stat
         Location::Archive(..) | Location::Gta4(..) => {
             Ok(Place::Archive { vpath: rel, in_overlay: in_overlay || listing.origin != Origin::Base })
         }
-        // RDR2: a game archive with files in lml/replace is still the game's own.
-        Location::Rpf8(..) => Ok(Place::Archive { vpath: rel, in_overlay: listing.origin == Origin::Mods }),
-        Location::Rpf9(..) => Err("GTA VI archives are read-only."),
+        // RDR2: a game archive with files in lml/replace is still the game's own; GTA VI: always.
+        Location::Rpf8(..) | Location::Rpf9(..) => {
+            Ok(Place::Archive { vpath: rel, in_overlay: listing.origin == Origin::Mods })
+        }
         _ => Err("Drop files on a folder, or on a folder inside an archive."),
     }
 }
@@ -145,7 +159,11 @@ pub(crate) fn offer(game: &GameKind, place: &Place, mods_shown: &str) -> Offer {
 
 fn folder_offer(game: &GameKind, rel: &str, mods_shown: &str) -> Offer {
     let shown = if rel.is_empty() { "the game folder" } else { rel };
-    let here = ok(shown, Target::Folder { root: LooseRoot::Game, rel: rel.to_owned() });
+    let here = if game.game == openrage_app::batch::Game::Gta6 {
+        refused(shown, GTA6_GAME)
+    } else {
+        ok(shown, Target::Folder { root: LooseRoot::Game, rel: rel.to_owned() })
+    };
     let mods = if game.game == openrage_app::batch::Game::Rdr2 {
         refused(mods_shown, RDR2_LOOSE)
     } else {
@@ -163,7 +181,11 @@ fn archive_offer(game: &GameKind, vpath: &str, mods_shown: &str) -> Offer {
         );
         return Offer { here: ok(vpath, here), mods: refused(mods_shown, &reason) };
     }
-    Offer { here: ok(vpath, here), mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
+    if game.game == openrage_app::batch::Game::Rdr2 && vpath.split('/').any(|s| s.eq_ignore_ascii_case("hash")) {
+        return Offer { here: ok(vpath, here), mods: refused(mods_shown, RDR2_UNNAMED) };
+    }
+    let here = if game.game == openrage_app::batch::Game::Gta6 { refused(vpath, GTA6_GAME) } else { ok(vpath, here) };
+    Offer { here, mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
 }
 
 /// The counterpart of a place in the overlay folder, relative to the game folder (`mods/x64/data`,
@@ -272,6 +294,10 @@ pub(crate) fn note(game_dir: &Path, choice: &mut Choice, files: &[LooseFile], it
             n
         }
     };
+    replaced_note(replaced)
+}
+
+fn replaced_note(replaced: usize) -> String {
     match replaced {
         0 => String::new(),
         1 => "1 existing file is replaced.".to_owned(),
@@ -354,18 +380,34 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let mut offer = offer(&game, &place, &mods_shown(&game_dir, &place, game.overlay));
     let items = with_app(|a| a.listing.as_ref().map(|l| l.items.clone())).unwrap_or_default();
     let here_note = note(&game_dir, &mut offer.here, &dropped.files, &items);
-    let here_note = warned(&offer.here, here_note, with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     let mods_note = note(&game_dir, &mut offer.mods, &dropped.files, &items);
-    ui.set_drop_title(format!("Copy {}", what(&dropped)).into());
-    ui.set_drop_names(names(&dropped).into());
+    let select = (dropped.top.len() == 1 && dropped.folders == 0).then(|| dropped.top[0].clone());
+    let (title, names) = (format!("Copy {}", what(&dropped)), names(&dropped));
+    let pending = Pending { what: what(&dropped), files: dropped.files, offer, select, replace: None, paste: None };
+    show_dialog(ui, title, names, pending, [here_note, mods_note]);
+}
+
+/// Asks where to paste; `replaced` is the number of files replaced here and in the overlay folder.
+pub(crate) fn ask(ui: &AppWindow, title: String, names: String, pending: Pending, replaced: [usize; 2]) {
+    let offer = &pending.offer;
+    let note = |choice: &Choice, n| choice.target.as_ref().map_or_else(Clone::clone, |_| replaced_note(n));
+    let notes = [note(&offer.here, replaced[0]), note(&offer.mods, replaced[1])];
+    show_dialog(ui, title, names, pending, notes);
+}
+
+/// Shows the dialog with the notes on its two places.
+fn show_dialog(ui: &AppWindow, title: String, names: String, pending: Pending, [here, mods]: [String; 2]) {
+    let offer = &pending.offer;
+    let here = warned(&offer.here, here, with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
+    ui.set_drop_title(title.into());
+    ui.set_drop_names(names.into());
+    ui.set_drop_moves(pending.paste.as_ref().is_some_and(clipboard_ui::Job::is_move));
     ui.set_drop_here_path(offer.here.shown.clone().into());
-    ui.set_drop_here_note(here_note.into());
+    ui.set_drop_here_note(here.into());
     ui.set_drop_here_ok(offer.here.target.is_ok());
     ui.set_drop_mods_path(offer.mods.shown.clone().into());
-    ui.set_drop_mods_note(mods_note.into());
+    ui.set_drop_mods_note(mods.into());
     ui.set_drop_mods_ok(offer.mods.target.is_ok());
-    let select = (dropped.top.len() == 1 && dropped.folders == 0).then(|| dropped.top[0].clone());
-    let pending = Pending { what: what(&dropped), files: dropped.files, offer, select, replace: None };
     with_app(|a| a.pending_drop = Some(pending));
     ui.set_drop_visible(true);
 }
@@ -375,6 +417,9 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     ui.set_drop_visible(false);
     let Some(pending) = with_app(|a| a.pending_drop.take()) else { return };
     let choice = if to_mods { pending.offer.mods } else { pending.offer.here };
+    if let Some(job) = pending.paste.filter(|_| ui.get_edit_mode()) {
+        return clipboard_ui::run(ui, choice, job, true);
+    }
     let target = match choice.target {
         Ok(t) => t,
         Err(reason) => return ui.set_status(reason.into()),

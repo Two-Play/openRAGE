@@ -56,13 +56,19 @@ fn the_menu_entry_follows_the_open_game() {
     let dir = Scratch::new("asi-menu");
     let ui = main_window();
     refresh_asi(&ui);
-    assert!(!ui.get_asi_available());
+    assert!(!ui.get_asi_available() && !ui.get_oiv_available());
     assert_eq!(ui.get_asi_hint(), "");
     let game = gta5(&dir);
     with_app(|a| a.game_dir = Some(game));
     refresh_asi(&ui);
-    assert!(ui.get_asi_available());
+    assert!(ui.get_asi_available() && ui.get_oiv_available());
     assert_eq!(ui.get_asi_hint(), "");
+    // GTA IV has packages but no ASI manager.
+    let gta4 = Scratch::new("asi-menu-gta4");
+    gta4.write("GTAIV.exe", b"exe");
+    with_app(|a| a.game_dir = Some(gta4.path().to_path_buf()));
+    refresh_asi(&ui);
+    assert!(!ui.get_asi_available() && ui.get_oiv_available());
 }
 
 #[test]

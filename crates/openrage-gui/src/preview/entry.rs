@@ -115,28 +115,47 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
     e.is_resource && openrage_app::texttable::is_rdr2_text_table(&rpf.entry_name(i))
 }
 
-/// Whether an RDR2 entry is metadata small enough to convert for the preview.
+/// Whether an RDR2 entry has an XML form and is small enough to convert for the preview.
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
-    e.ext_id != 0 && openrage_app::metadata::is_metadata(&rpf.entry_name(i)) && e.size() <= 64 << 20
+    let name = rpf.entry_name(i);
+    let form = openrage_app::gta4::TextForm::of(&name).is_some_and(|f| f.is_rdr2());
+    let xml =
+        form || openrage_app::metadata::in_game(Game::Rdr2, &name) || openrage_app::formats::extension(&name) == "yad";
+    e.ext_id != 0 && xml && e.size() <= 64 << 20
 }
 
-/// Whether an RDR2 entry is never shown as text: a nested archive, a resource or a large file.
-pub(super) fn rpf8_never_text(e: &rage_rpf::rpf8::Entry) -> bool {
-    e.ext_id == 0 || e.is_resource || e.size() > 4 << 20
+/// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.
+pub(super) fn rpf8_not_shown(e: &rage_rpf::rpf8::Entry) -> bool {
+    e.ext_id == 0 || e.size() > 64 << 20
+}
+
+/// The pages of an RDR2 resource without a view of its own, as a hex dump.
+pub(super) fn rpf8_pages(mut meta: Meta, res: Result<rage_resource::Resource, rage_rpf::RpfError>) -> (Meta, String) {
+    match res {
+        Ok(res) => (meta, preview::hex_dump(&res.system)),
+        Err(err) => {
+            meta.push(kv("Error", err));
+            (meta, String::new())
+        }
+    }
 }
 
 /// The entry's metadata converted to XML after its facts.
 pub(super) fn rpf8_metadata(rpf: &rage_rpf::Rpf8, i: usize, meta: Meta) -> (Meta, String) {
-    metadata_or_error(meta, openrage_app::metadata::from_rpf8(rpf, i))
+    metadata_or_error(meta, openrage_app::metadata::from_rpf8_entry(rpf, i))
 }
 
-/// The start of an RDR2 file as text when nearly all of it is printable.
+/// The start of an RDR2 file as text when nearly all of it is printable, else as a hex dump.
 pub(super) fn rpf8_text(mut meta: Meta, data: Result<Vec<u8>, rage_rpf::RpfError>) -> (Meta, String) {
     match data {
         Ok(data) => {
             let text = String::from_utf8_lossy(&data[..data.len().min(256 << 10)]).replace('\t', "    ");
             let printable = text.chars().filter(|c| !c.is_control() || c.is_whitespace()).count();
-            if printable * 100 >= text.chars().count().max(1) * 95 { (meta, text) } else { (meta, String::new()) }
+            if printable * 100 >= text.chars().count().max(1) * 95 {
+                (meta, text)
+            } else {
+                (meta, preview::hex_dump(&data))
+            }
         }
         Err(err) => {
             meta.push(kv("Error", err));
@@ -179,14 +198,32 @@ pub(super) fn gta4_wpl(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (
     (meta, text)
 }
 
-/// GTA IV path nodes or a navigation mesh as text.
+/// A file of GTA IV with a text form as that text.
 pub(super) fn gta4_text_form(
     a: &rage_rpf::Gta4Archive,
     i: rage_rpf::Gta4EntryId,
     form: openrage_app::gta4::TextForm,
 ) -> (Meta, String) {
-    let converted = a.read(i).map_err(anyhow::Error::from).and_then(|d| form.to_text(None, &d));
-    table_text_preview(form.name(), converted)
+    let game = with_names(form).then(|| openrage_app::gta4::game_folder(a.path())).flatten();
+    let converted = a.read(i).map_err(anyhow::Error::from).and_then(|d| form.to_text(game.as_deref(), &d));
+    super::text_form_preview(form, converted)
+}
+
+/// Whether the text consists of names the file has only the hashes of.
+pub(super) fn with_names(form: openrage_app::gta4::TextForm) -> bool {
+    form == openrage_app::gta4::TextForm::Streaming
+}
+
+/// The facts of a Scaleform movie or a video.
+pub(super) fn media_rows(name: &str, data: &[u8]) -> Option<Meta> {
+    let rows = openrage_app::media::is_media(name).then(|| openrage_app::media::rows(data).ok())??;
+    Some(rows.into_iter().filter(|(_, v)| !v.is_empty()).collect())
+}
+
+/// Red Dead Redemption 2's metadata in a file without an extension, told by how it starts.
+pub(super) fn unnamed_metadata(name: &str, data: &[u8]) -> Option<openrage_app::metadata::Xml> {
+    let unnamed = openrage_app::formats::extension(name).is_empty() && data.starts_with(b"PSIN");
+    unnamed.then(|| openrage_app::metadata::from_bytes_rdr2(data).ok())?
 }
 
 /// A GTA IV script's facts and the strings it uses.
@@ -226,7 +263,7 @@ pub(super) fn gta4_file(
         return (meta, String::new());
     }
     match a.read(i) {
-        Ok(data) => (meta, preview::render(&data)),
+        Ok(data) => (meta, preview::render(openrage_app::textfile::without_filling(&e.name, &data))),
         Err(err) => (vec![kv("Error", err)], String::new()),
     }
 }
@@ -239,13 +276,18 @@ fn rpf9_stored_as(e: &rage_rpf::rpf9::Entry) -> String {
         rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} zlib streams", e.streams),
         rage_rpf::rpf9::Kind::Zlib => "zlib stream".to_owned(),
         rage_rpf::rpf9::Kind::Native { slot } => format!("slot {slot}"),
+        rage_rpf::rpf9::Kind::Loose => "extracted file".to_owned(),
+        rage_rpf::rpf9::Kind::Modded { .. } => "file of the mods folder".to_owned(),
     }
 }
 
 /// Where a recovered GTA VI file is, how it is stored, and its resource parts.
 pub(super) fn rpf9_facts(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Meta {
     let mut meta = vec![
-        kv("Offset", format!("0x{:x}", e.offset)),
+        match rpf.modded_file(e) {
+            Some((path, _)) => kv("Mods folder", path.display()),
+            None => kv("Offset", format!("0x{:x}", e.offset)),
+        },
         kv("Stored", openrage_app::extract::human_size(e.stored)),
         kv("Stored as", rpf9_stored_as(e)),
     ];
@@ -262,7 +304,7 @@ pub(super) fn rpf9_metadata(
     i: usize,
     e: &rage_rpf::rpf9::Entry,
 ) -> Option<openrage_app::metadata::Xml> {
-    if openrage_app::metadata::is_metadata(&rpf.entry_name(e)) && e.size <= 64 << 20 {
+    if openrage_app::metadata::in_game(Game::Gta6, &rpf.entry_name(e)) && e.size <= 64 << 20 {
         return openrage_app::metadata::from_rpf9(rpf, i).ok();
     }
     None
@@ -287,6 +329,17 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
         }
     }
     Some(start)
+}
+
+/// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
+pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
+    use openrage_app::gta6::forms::Form;
+    // (What has an XML is shown as a model.)
+    let form = Form::of(name).filter(|f| f.can_import() && f.extension() == "txt")?;
+    let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
+    let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
+    cut_long_text(&mut text);
+    Some(text)
 }
 
 /// The start of a GTA VI file as its strings, or as text or hex when it has none.

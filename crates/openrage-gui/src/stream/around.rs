@@ -182,17 +182,19 @@ impl Source for Around {
         // it is, so that distant land comes before the small things near it.
         let above = |m: u32| !self.names.get(m as usize).is_some_and(|n| self.field.is_ground(n));
         let ahead = |m: u32, at: &[Mat4]| nearest(eye, at).sqrt() - self.takes_over.get(&m).copied().unwrap_or(0.0);
-        let mut wanted: Vec<(bool, f32, u32)> = places
-            .iter()
-            .filter(|(m, _)| !loaded(**m) && !failed(**m))
-            .map(|(m, at)| (above(*m), ahead(*m, at), *m))
-            .collect();
-        wanted.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let mut ranked: Vec<(bool, f32, u32)> =
+            places.iter().filter(|(m, _)| !failed(**m)).map(|(m, at)| (above(*m), ahead(*m, at), *m)).collect();
+        ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        // Nothing waits for those beyond the most that are shown: they are never loaded.
+        let beyond: HashSet<u32> = ranked.iter().skip(self.field.most()).map(|(_, _, m)| *m).collect();
+        ranked.truncate(self.field.most());
+        let never = |m: u32| failed(m) || beyond.contains(&m);
         let mut draw: HashMap<u32, Vec<Mat4>> = match asked.linked {
-            true => linked_draw(&asked.objects, &asked.others, loaded, failed),
+            true => linked_draw(&asked.objects, &asked.others, loaded, &never),
             false => places.iter().filter(|(m, _)| loaded(**m)).map(|(m, at)| (*m, at.clone())).collect(),
         };
-        wanted.truncate(self.field.most().saturating_sub(draw.len()));
+        let (there, wanted): (Vec<u32>, Vec<u32>) = ranked.into_iter().map(|(_, _, m)| m).partition(|m| loaded(*m));
+        let waiting: Vec<u32> = there.into_iter().filter(|m| !draw.contains_key(m)).collect();
         // Where the objects tell what they hand over, what is replaced waits for its replacement
         // by itself; elsewhere the last picture with nothing missing is held a while.
         let unlinked = !asked.linked;
@@ -204,7 +206,7 @@ impl Source for Around {
         {
             hold(&mut draw, before, places, loaded);
         }
-        Plan { draw, wanted: wanted.into_iter().map(|(_, _, m)| m).collect(), more: false, ..Plan::default() }
+        Plan { draw, wanted, waiting, more: false, ..Plan::default() }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {

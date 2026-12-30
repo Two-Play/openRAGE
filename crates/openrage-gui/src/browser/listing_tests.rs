@@ -114,9 +114,7 @@ fn a_texture_dictionary_opens_as_a_folder_of_textures() {
     let s = game_folder();
     let (l, select) = list_in(&game_path(&s), "common.rpf/textures/test.ytd");
     assert_eq!(select, None);
-    assert!(
-        matches!(&l.location, Location::Textures { dict, read_only: false, loose: false } if dict.textures.len() == 2)
-    );
+    assert!(matches!(&l.location, Location::Textures { dict, read_only: false } if dict.textures.len() == 2));
     let alpha = &l.items[0];
     assert_eq!((alpha.name.as_str(), alpha.kind, alpha.size), ("alpha", ItemKind::Texture, 32));
     assert_eq!(alpha.info, format!("8×8 {}", rage_formats::texture::Format::BC1_UNORM.name()));
@@ -143,6 +141,18 @@ fn an_audio_container_opens_as_a_folder_of_sounds() {
     let sound = &l.items[0];
     assert_eq!((sound.name.as_str(), sound.kind, sound.size), ("00000007", ItemKind::Sound, 8));
     assert_eq!(sound.info, "0:02.0");
+}
+
+#[test]
+fn a_container_in_the_overlay_opens_after_its_sounds_were_replaced() {
+    for (program, overlay) in [("game_scarlett_master.exe", "mods"), ("RDR2.exe", "lml/replace")] {
+        let s = Scratch::new("looseawc");
+        s.write(&format!("game/{program}"), b"");
+        s.write(&format!("game/{overlay}/snd/a.awc"), &awc_bytes());
+        let (l, _) = list_in(&s.path().join("game"), &format!("{overlay}/snd/a.awc"));
+        assert!(matches!(l.location, Location::Audio { .. }), "{program}");
+        assert_eq!(names(&l), ["00000007"]);
+    }
 }
 
 #[test]
@@ -397,27 +407,23 @@ fn a_loose_gta5_dictionary_opens_like_one_in_an_archive() {
     assert_eq!(find(&l, "hat.ytd").kind, ItemKind::Resource);
     assert_eq!(find(&l, "fake.ytd").kind, ItemKind::File);
     let (l, _) = list_in(&game_path(&s), "stream/hat.ytd");
-    assert!(matches!(l.location, Location::Textures { read_only: true, .. }));
-    assert!(is_loose_textures(&l));
+    assert!(matches!(l.location, Location::Textures { read_only: false, .. }));
     assert_eq!(names(&l), ["alpha", "beta"]);
 }
 
 #[test]
-fn only_loose_files_are_named_as_loose_textures() {
-    let dict = || rage_formats::ytd::TextureDictionary {
-        textures: Vec::new(),
-        errors: Vec::new(),
-        layout: rage_formats::ytd::Layout::Enhanced,
-        version: 13,
-        root: Vec::new(),
-        stored: Vec::new(),
+fn a_file_of_a_pack_only_the_mods_folder_has_is_found_in_its_folder() {
+    let s = game_folder();
+    let game = game_path(&s);
+    fs::create_dir_all(game.join("mods/update/x64/dlcpacks/zz")).unwrap();
+    fs::copy(game.join("common.rpf"), game.join("mods/update/x64/dlcpacks/zz/dlc.rpf")).unwrap();
+    let own = |overlay| {
+        let (l, _) = ok(list(&game, "mods/update/x64/dlcpacks/zz/dlc.rpf", None, overlay));
+        l.items.into_iter().map(|i| i.name).collect::<Vec<_>>()
     };
-    // Read-only lists that are not loose files: GTA VI dictionaries, pool pages, particles.
-    for vpath in ["x64/a.rpf/props.ytd", "x/pool.ttpf/000000-000063", "core.rpf/fx.ypt"] {
-        let l = texture_listing(vpath.to_owned(), dict(), Origin::Base, true);
-        assert!(!is_loose_textures(&l), "{vpath}");
-    }
-    let l = loose_listing("stream/hat.ytd".to_owned(), dict(), Origin::Base);
-    assert!(matches!(l.location, Location::Textures { read_only: true, loose: true, .. }));
-    assert!(is_loose_textures(&l));
+    let expected: Vec<String> =
+        ok(list(&game, "common.rpf", None, false)).0.items.into_iter().map(|i| i.name).collect();
+    assert!(!expected.is_empty());
+    // As the asset explorer and the search name it, whether the mods are shown in the game's folders or not.
+    assert_eq!([own(true), own(false)], [expected.clone(), expected]);
 }

@@ -7,7 +7,7 @@ use openrage_app::textures::{ImportOptions, ImportSize};
 use rage_formats::texture::encode::Codec;
 use rage_formats::ytd_write::{Edit, EditResult};
 
-/// Whether the open texture list can only be viewed (particle dictionaries, loose files).
+/// Whether the open texture list can only be viewed (particle dictionaries).
 pub(super) fn read_only_textures() -> bool {
     with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { read_only: true, .. })))
 }
@@ -32,7 +32,7 @@ pub(super) fn import_options(ui: &AppWindow) -> ImportOptions {
     options_for(ui.get_texture_import_format(), ui.get_texture_import_size())
 }
 
-pub(super) fn options_for(format: i32, size: i32) -> ImportOptions {
+pub(crate) fn options_for(format: i32, size: i32) -> ImportOptions {
     const CODECS: [Codec; 7] = [Codec::Auto, Codec::Bc1, Codec::Bc3, Codec::Bc4, Codec::Bc5, Codec::Bc7, Codec::Rgba8];
     let square = |side: u32| Some(ImportSize::Pixels(side, side));
     let size = match size {
@@ -125,12 +125,24 @@ pub(super) fn edit_from_file(
     options: &ImportOptions,
 ) -> anyhow::Result<Edit> {
     let existing = openrage_app::textures::existing_texture(game_dir, keys, ytd, name);
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        let texture = openrage_app::gta6::dictionary::texture_from_file(existing.as_ref(), name, file, options)?;
+        return Ok(Edit::Set(texture));
+    }
     Ok(Edit::Set(openrage_app::textures::texture_from_file(name, file, options, existing.as_ref())?))
 }
 
 /// The status line after writing the dictionary.
-fn written_message(result: &anyhow::Result<(EditResult, PathBuf)>, started: Instant) -> String {
+pub(crate) fn written_message(result: &anyhow::Result<(EditResult, PathBuf)>, started: Instant) -> String {
     match result {
+        Ok((r, path)) if r.replaced + r.added + r.removed > 1 => format!(
+            "{} replaced, {} added, {} removed — written to {} in {:.1}s",
+            r.replaced,
+            r.added,
+            r.removed,
+            path.display(),
+            started.elapsed().as_secs_f32()
+        ),
         Ok((r, path)) => format!(
             "{} — written to {} in {:.1}s",
             if r.in_place { "Texture replaced in place" } else { "Dictionary rebuilt" },
@@ -148,7 +160,7 @@ pub(super) fn show_written(
     started: Instant,
     ytd: &str,
 ) {
-    let msg = written_message(result, started);
+    let mut msg = written_message(result, started);
     set_busy(ui, false, String::new());
     if result.is_ok() {
         // The change lives in the mods folder: show the game as it sees itself.
@@ -156,8 +168,10 @@ pub(super) fn show_written(
         ui.set_mods_available(true);
         ui.set_mods_overlay(true);
         rebuild_tree(ui);
-        navigate(ui, ytd, false);
+        // At once: a list that is shown later clears the message below.
+        navigate_nearest(ui, ytd);
         refresh_undo(ui);
+        msg = noted(msg);
     }
     ui.set_status(msg.into());
 }

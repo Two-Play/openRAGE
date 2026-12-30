@@ -100,3 +100,31 @@ fn textures_of_a_dictionary_export_to_png_and_dds_also_several_together() {
         assert!(shows(&ui, "Export to PNG…") && shows(&ui, "Export to DDS…"), "several: {marked}");
     }
 }
+
+#[test]
+fn a_file_offers_the_imports_of_its_row() {
+    let model = FileRow {
+        imports: ModelRc::new(VecModel::from(vec!["import:glb".into(), "import:obj".into()])),
+        ..row("a.ydr", false, false)
+    };
+    let ui = window(vec![model.clone(), row("a.ytd", false, false)]);
+    ui.set_archive_mode(true);
+    right_click(&ui, "a.ydr");
+    assert!(shows(&ui, "Import glTF…") && shows(&ui, "Import OBJ…") && !shows(&ui, "Import XML…"));
+    let ui = window(vec![FileRow { marked: true, ..model }, row("a.ytd", false, true)]);
+    ui.set_archive_mode(true);
+    ui.set_marked_count(2);
+    right_click(&ui, "a.ydr");
+    assert!(!shows(&ui, "Import glTF…"), "one file cannot go into several");
+}
+
+#[test]
+fn a_folder_offers_what_its_files_can_be_exported_to() {
+    let folder = FileRow {
+        inside_exports: ModelRc::new(VecModel::from(vec!["xml".into(), "swf".into(), "all".into()])),
+        ..row("data", false, false)
+    };
+    let ui = window(vec![folder]);
+    right_click(&ui, "data");
+    assert!(shows(&ui, "Export to"));
+}

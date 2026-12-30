@@ -46,7 +46,7 @@ fn groups_by_type_put_folders_first_archives_second_and_the_rest_by_name() {
         [
             ("Folder", 1, 0, 1),
             ("Archive", 1, 1, 1),
-            ("Drawable", 2, 2, 2),
+            ("Model", 2, 2, 2),
             ("Text", 1, 4, 1),
             ("Texture dictionary", 1, 5, 1)
         ]
@@ -58,15 +58,15 @@ fn groups_by_type_put_folders_first_archives_second_and_the_rest_by_name() {
 fn reversing_turns_the_groups_around_but_keeps_folders_and_archives_first() {
     let (_, groups) = arrange(&items(), (0..6).collect(), GroupBy::Type, &HashSet::new(), true);
     let names: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(names, ["Folder", "Archive", "Texture dictionary", "Text", "Drawable"]);
+    assert_eq!(names, ["Folder", "Archive", "Texture dictionary", "Text", "Model"]);
 }
 
 #[test]
 fn a_folded_group_keeps_its_heading_and_count_but_shows_no_rows() {
-    let folded = HashSet::from(["Drawable".to_owned()]);
+    let folded = HashSet::from(["Model".to_owned()]);
     let (visible, groups) = arrange(&items(), (0..6).collect(), GroupBy::Type, &folded, false);
     assert_eq!(visible, [1, 3, 5, 2]);
-    assert_eq!(titles(&groups)[2], ("Drawable", 2, 2, 0));
+    assert_eq!(titles(&groups)[2], ("Model", 2, 2, 0));
     assert!(groups[2].folded() && !groups[3].folded());
     assert_eq!(titles(&groups)[3], ("Text", 1, 2, 1));
 }
@@ -141,7 +141,7 @@ fn the_window_shows_the_groups_folds_them_and_tells_the_selection() {
             "x64",
             "[Archive 1]",
             "common.rpf",
-            "[Drawable 2]",
+            "[Model 2]",
             "a.ydr",
             "b.ydr",
             "[Text 1]",
@@ -154,7 +154,7 @@ fn the_window_shows_the_groups_folds_them_and_tells_the_selection() {
     assert_eq!(ui.get_selection_summary(), "");
 
     toggle(&ui, 2);
-    assert_eq!(shown(&ui)[4..6], ["[Drawable 2 folded]", "[Text 1]"]);
+    assert_eq!(shown(&ui)[4..6], ["[Model 2 folded]", "[Text 1]"]);
     toggle(&ui, 9); // no such group
     fold_all(&ui, true);
     assert_eq!(ui.get_files().row_count(), 0);

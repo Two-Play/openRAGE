@@ -100,6 +100,20 @@ pub fn to_text(kind: Kind, data: &[u8]) -> Result<(String, usize)> {
     })
 }
 
+/// Whether two files say the same, however they are laid out. The labels of a `.gxt2` may be in any order: other
+/// programs do not all sort them, and written anew they are sorted.
+pub fn same_content(kind: Kind, a: &[u8], b: &[u8]) -> Result<bool> {
+    if kind == Kind::Gxt2 {
+        let sorted = |data| {
+            let mut entries = gxt2::parse(data)?;
+            entries.sort_by_key(|e| e.hash);
+            anyhow::Ok(entries)
+        };
+        return Ok(sorted(a)? == sorted(b)?);
+    }
+    Ok(to_text(kind, a)?.0 == to_text(kind, b)?.0)
+}
+
 /// Whether a file is a Red Dead Redemption 2 text table (`.yldb`).
 pub fn is_rdr2_text_table(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".yldb")

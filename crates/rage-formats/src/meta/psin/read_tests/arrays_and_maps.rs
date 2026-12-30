@@ -57,6 +57,34 @@ fn arrays_of_every_layout() {
 }
 
 #[test]
+fn arrays_of_every_layout_can_be_read_directly() {
+    let more = [(0x13, vec![7, 0, 8, 0, 9, 0])];
+    let data = single(80, array_members(), array_data(), &more);
+    let psin = parse(&data).unwrap();
+    let root = psin.blocks_of(ROOT)[0];
+    let array = |name| psin.items_of(ROOT, name, root).map(|a| a.items.iter().map(|i| i[0]).collect::<Vec<_>>());
+    assert_eq!(array(0x8001), Some(vec![1, 2, 3]));
+    assert_eq!(array(0x8003), Some(vec![7, 8]));
+    assert_eq!(array(0x8004), Some(vec![9]));
+    assert_eq!(array(0x8005), Some(vec![]), "empty, without a pointer");
+    assert_eq!((array(0x8002), array(0x8006)), (None, None), "a layout that is not read, and no member");
+    assert!(psin.items_of(ROOT, 0x8001, &root[..5]).is_none(), "cut off");
+}
+
+#[test]
+fn an_array_says_which_structs_it_has() {
+    let structs = [
+        Sd { name: ROOT, size: 8, members: vec![(ELEMENT, 0, 0x05, 0, 0xB001), (0x9001, 0, 0x50, 0, 2)] },
+        Sd { name: 0xB001, size: 4, members: vec![(0x9101, 0, 0x15, 0, 0)] },
+    ];
+    let data = file(&[(ROOT, vec![1, 0, 0, 0, 2, 0, 0, 0])], &structs, &[], 1);
+    let psin = parse(&data).unwrap();
+    let array = psin.items_of(ROOT, 0x9001, psin.blocks_of(ROOT)[0]).unwrap();
+    assert_eq!(array.item_type, Some(0xB001));
+    assert_eq!(array.items, [&[1, 0, 0, 0][..], &[2, 0, 0, 0]]);
+}
+
+#[test]
 fn array_problems_are_errors() {
     let more = [(0x13, vec![7, 0, 8, 0, 9, 0])];
     let mut long = array_data();

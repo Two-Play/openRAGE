@@ -51,7 +51,7 @@ export component SoundWindow inherits Window {
     // channels can be replaced (nothing added or deleted).
     in property <int> locked;
     property <bool> can-edit: root.locked == 0 && root.tracks.length > 0;
-    property <bool> can-replace: (root.locked == 0 || root.locked == 3) && root.tracks.length > 0;
+    property <bool> can-replace: (root.locked == 0 || root.locked >= 3) && root.tracks.length > 0;
     callback pick(int);
     callback play-track(int);
     callback toggle();
@@ -193,7 +193,8 @@ export component SoundWindow inherits Window {
                         tone: Theme.info;
                         text: root.locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
                             : root.locked == 3 ? @tr("Streamed audio: Replace takes a WAV with one channel for each channel of the stream; a single channel is replaced from the file list. The audio must not be longer than the stream (other sample rates are converted). Channels cannot be added or deleted.")
-                            : @tr("The sounds can be played and saved. Only those of GTA V can be changed.");
+                            : root.locked == 4 ? @tr("Select a sound and use Replace… with a WAV file. Sounds cannot be added or deleted.")
+                            : @tr("The sounds can be played and saved, but not changed.");
                     }
                 }
             }

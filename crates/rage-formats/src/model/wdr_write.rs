@@ -51,11 +51,14 @@ mod nearest;
 mod rigid;
 mod shaders;
 mod source;
+mod stored;
 mod vertices;
 
 pub use check::{Checked, check_place};
 use shaders::{Bind, Group, colour_texture};
 use source::{Original, level_count, originals};
+pub(crate) use stored::places;
+pub use stored::{StoredGeometry, StoredModel, StoredVertex, UV_SETS, put_embedded, put_values, stored_at};
 use vertices::{Piece, pieces};
 
 /// Most bones one geometry moves with (the largest table of the game's files).
@@ -119,6 +122,19 @@ fn drawable_at(res: &Resource, place: Place) -> Result<u64, ResourceError> {
         Place::Entry(i) => {
             entries(res)?.get(i).map(|(_, d)| *d).ok_or_else(|| bad(format!("the dictionary has no drawable {i}")))
         }
+    }
+}
+
+/// The drawables of a `.wdr`, `.wdd` or `.wft` (`ext`), also those of a fragment's children.
+pub(crate) fn drawable_addresses(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    match ext {
+        "wdd" => pointer_list(res, Resource::ROOT + 0x18),
+        "wft" => {
+            let main = drawable_at(res, Place::Main)?;
+            Ok(std::iter::once(main).chain(stored::places(res)?.into_iter().map(|(d, _)| d)).collect())
+        }
+        "wdr" => Ok(vec![Resource::ROOT]),
+        other => Err(bad(format!("{other} files have no drawables"))),
     }
 }
 

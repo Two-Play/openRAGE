@@ -60,6 +60,36 @@ fn a_plain_game_writes_into_the_mods_folder() {
 }
 
 #[test]
+fn a_message_says_what_keeps_the_game_from_showing_the_change() {
+    let s = Scratch::new("gta4note");
+    s.write("game/GTAIV.exe", b"");
+    install_app(Some(&game_path(&s)));
+    let said = noted("Saved a.wpl".into());
+    assert!(said.starts_with("Saved a.wpl — FusionFix is not installed"), "{said}");
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    assert_eq!(noted("Saved a.wpl".into()), "Saved a.wpl");
+}
+
+#[test]
+fn a_written_dictionary_is_shown_together_with_the_message() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    let made =
+        rage_formats::ytd_write::EditResult { file: Vec::new(), in_place: true, replaced: 1, added: 0, removed: 0 };
+    let result = Ok((made, game.join("mods/common.rpf")));
+    texture_edit::show_written(&ui, &result, Instant::now(), "common.rpf/textures/test.ytd");
+    assert_eq!(shown_place().as_deref(), Some("common.rpf/textures/test.ytd"), "not later, which clears the message");
+    assert!(ui.get_status().contains("written to"), "{}", ui.get_status());
+}
+
+fn shown_place() -> Option<String> {
+    with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()))
+}
+
+#[test]
 fn the_overlay_folder_follows_the_game() {
     let s = Scratch::new("rdr2name");
     s.write("game/RDR2.exe", b"");
@@ -128,6 +158,24 @@ fn an_invalid_name_keeps_the_prompt_open_and_says_so() {
     assert_eq!(ui.get_status(), "\"a/b\" is not a valid name.");
     assert!(ui.get_prompt_visible());
     assert!(with_app(|a| a.prompt.is_some()));
+}
+
+#[test]
+fn a_new_folder_may_be_a_path_of_valid_names() {
+    assert_eq!(folder_path("a").as_deref(), Some("a"));
+    assert_eq!(folder_path(r"a\b/c\").as_deref(), Some("a/b/c"));
+    for bad in ["", "/", "/a", "a//b", "a/../b", r"C:\a", "a/ /b"] {
+        assert_eq!(folder_path(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_new_folder_of_several_levels_is_made_in_an_archive() {
+    let s = game_folder();
+    let ops = vec![("common.rpf/data/a/b/c".to_owned(), OpTarget::Op(Op::CreateDir))];
+    apply_grouped(&game_path(&s), None, ops, "New", install::Dest::Overlay).unwrap();
+    let (listing, _) = browser::list(&game_path(&s), "common.rpf/data/a/b", None, true).unwrap();
+    assert_eq!(listing.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["c"]);
 }
 
 #[test]
@@ -201,19 +249,10 @@ fn particle_textures_cannot_be_changed() {
         ui.get_status(),
         "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
     );
-    // Read-only, but neither particles nor a loose file: a GTA VI dictionary.
+    // Read-only, but not particles.
     with_app(|a| a.listing.as_mut().unwrap().vpath = "x64/a.rpf/props.ytd".into());
     edit_texture(&ui, TextureAction::Remove);
     assert_eq!(ui.get_status(), "These textures can be viewed and extracted, not changed yet.");
-    with_app(|a| {
-        let listing = a.listing.as_mut().unwrap();
-        listing.vpath = "stream/hat.ytd".into();
-        if let Location::Textures { loose, .. } = &mut listing.location {
-            *loose = true;
-        }
-    });
-    edit_texture(&ui, TextureAction::Remove);
-    assert_eq!(ui.get_status(), "Textures of loose files can be viewed and extracted, not changed yet.");
 }
 
 #[test]
@@ -326,14 +365,6 @@ fn shown(game: &Path, vpath: &str) -> Vec<String> {
         listing.items.into_iter().filter(|i| i.mark != Some(Mark::Removed)).map(|i| i.name).collect();
     names.sort();
     names
-}
-
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 #[test]

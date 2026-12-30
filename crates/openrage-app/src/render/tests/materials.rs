@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::models::LoadedModel;
 use crate::render::{Image, Materials};
 use rage_formats::drawable::{MaskDecal, Mesh, Shader, param};
 use std::sync::Arc;
@@ -110,6 +111,23 @@ fn a_half_transparent_overlay_mixes_with_the_base() {
 }
 
 #[test]
+fn an_empty_sign_in_bc1_leaves_the_paint_and_black_in_a_base_picture_stays() {
+    // Both colours alike and every index 3: clear on a sign, black elsewhere.
+    let empty = |name: &str| rage_formats::texture::Texture {
+        format: rage_formats::texture::Format::BC1_UNORM,
+        data: vec![0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff],
+        ..texture(name, 4, 4, &[])
+    };
+    let mut mesh = quad();
+    mesh.uvs1 = vec![[0.5, 0.5]; 4];
+    let sh = shader(7, &[(param::DIFFUSE_TEX, "tex"), (param::DIFFUSE_TEX2, "over")]);
+    let signed = model(vec![mesh], vec![sh], vec![four_colours(), empty("over")]);
+    assert_eq!(pixel(&draw(&signed, &signed.default_look(), &view()), W, 8, 8), [LIT, 0, 0, 255]);
+    let black = model(vec![quad()], vec![shader(7, &[(param::DIFFUSE_TEX, "tex")])], vec![empty("tex")]);
+    assert_eq!(pixel(&draw(&black, &black.default_look(), &view()), W, 8, 8), [0, 0, 0, 255]);
+}
+
+#[test]
 fn an_overlay_needs_a_second_uv_set_for_every_vertex() {
     assert_eq!(pixel(&overlaid([0, 0, 255, 255], 3), W, 8, 8), [LIT, 0, 0, 255]);
     assert_eq!(pixel(&overlaid([0, 0, 255, 255], 0), W, 8, 8), [LIT, 0, 0, 255]);
@@ -142,12 +160,68 @@ fn the_pictures_of_a_shader_are_its_four_textures() {
     assert!(materials.pictures(3, 0).iter().all(Option::is_none));
 }
 
+/// GTA VI has a picture of the material in its place: green is how rough it is.
+#[test]
+fn what_is_smooth_shines_in_gta_vi() {
+    let key = "00f00ba700f00ba7";
+    let sh = shader(7, &[(param::DIFFUSE_TEX, key), (param::SPECULAR_TEX, key)]);
+    let rough = [255, 250, 255, 255];
+    let model = model(vec![quad()], vec![sh], vec![texture(key, 2, 1, &[rough, [0, 5, 128, 255]])]);
+    let materials = Materials::new(&model);
+    let [colour, .., shine] = materials.pictures(0, 0);
+    assert_eq!(colour.unwrap().rgba().map(|p| p[..4].to_vec()), Some(rough.to_vec()));
+    assert_eq!(shine.unwrap().rgba(), Some(&[5, 5, 5, 255, 250, 250, 250, 255][..]));
+    // Finer than is seen.
+    let large = texture(key, 1024, 2, &[rough; 2048]);
+    assert_eq!(super::super::shine_of(&large, false).map(|image| image.size()), Some((256, 1)));
+    // Of clothes it only says what is rougher or smoother than the cloth.
+    let cloth = texture(key, 3, 1, &[[0, 128, 0, 255], [0, 108, 0, 255], [0, 255, 0, 255]]);
+    let shine = super::super::shine_of(&cloth, true).unwrap();
+    assert_eq!(shine.rgba().map(|p| [p[0], p[4], p[8]]), Some([26, 46, 0]));
+}
+
+#[test]
+fn a_solid_surface_of_gta_vi_is_not_cut_out_as_a_whole() {
+    let (faint, name) = ([200, 200, 200, 64], "00f00ba700f00ba7");
+    let alpha = |hash, name: &str| {
+        let model = model(
+            vec![quad()],
+            vec![shader(hash, &[(param::DIFFUSE_TEX, name)])],
+            vec![texture(name, 2, 1, &[faint; 2])],
+        );
+        let materials = Materials::new(&model);
+        let [colour, ..] = materials.pictures(0, 0);
+        colour.unwrap().rgba().unwrap()[3]
+    };
+    assert_eq!(alpha(7, name), 255);
+    assert_eq!(alpha(rage_formats::shaders::GTA6_PROP_GLASS[0], name), 64);
+    assert_eq!(alpha(7, "fence"), 64);
+}
+
 #[test]
 fn a_texture_used_twice_is_decoded_once() {
     let sh = shader(7, &[(param::DIFFUSE_TEX, "tex"), (param::BUMP_TEX, "TEX")]);
     let model = model(vec![quad()], vec![sh], vec![four_colours()]);
     let pictures = Materials::new(&model).pictures(0, 0).map(|p| p.cloned());
     assert!(Arc::ptr_eq(pictures[0].as_ref().unwrap(), pictures[2].as_ref().unwrap()));
+}
+
+#[test]
+fn the_alpha_of_a_solid_shader_makes_no_holes() {
+    let glow = || texture("tex", 1, 1, &[[255, 0, 0, 0]]);
+    let mut solid = shader(7, &[(param::DIFFUSE_TEX, "tex")]);
+    solid.bucket = Some(rage_formats::drawable::Bucket::Opaque);
+    let mut cutout = solid.clone();
+    cutout.bucket = Some(rage_formats::drawable::Bucket::Cutout);
+    let pixels = |model: &LoadedModel| {
+        let materials = Materials::new(model);
+        [0, 1].map(|s| materials.pictures(0, s)[0].unwrap().rgba().unwrap().to_vec())
+    };
+    let own = model(vec![quad()], vec![solid.clone(), cutout.clone()], vec![glow()]);
+    assert_eq!(pixels(&own), [[255, 0, 0, 255], [255, 0, 0, 0]]);
+    let mut shared = model(vec![quad()], vec![solid, cutout], vec![]);
+    shared.set_shared(vec![Arc::new(glow())]);
+    assert_eq!(pixels(&shared), [[255, 0, 0, 255], [255, 0, 0, 0]]);
 }
 
 #[test]

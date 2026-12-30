@@ -57,7 +57,18 @@ impl Source for Gta6 {
 
     fn load(&self, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
         let path = asset.model_path.as_ref().with_context(|| format!("{} has no model", asset.name))?;
-        crate::models::load(game_dir, None, path)
+        if asset.category == Category::Weapons {
+            return crate::models::load(game_dir, None, &crate::gta6::guns::finest(game_dir, path));
+        }
+        if asset.category != Category::Vehicles {
+            return crate::models::load(game_dir, None, path);
+        }
+        let (model, liveries) =
+            rayon::join(|| crate::gta6::vehicles::load(game_dir, path), || vehicles::liveries(game_dir, asset, path));
+        let mut model = model?;
+        crate::gta6::vehicles::fit(game_dir, &mut model, &liveries.fitted);
+        crate::gta6::vehicles::stickers::offer(&mut model, liveries);
+        Ok(model)
     }
 
     /// Its content packs bring no assets of the four categories.
@@ -145,7 +156,7 @@ fn label(value: &str, prefix: &str) -> Option<String> {
 
 /// Names by their hash.
 #[derive(Default)]
-struct Names(HashMap<u32, String>);
+pub(super) struct Names(HashMap<u32, String>);
 
 impl Names {
     /// The words every catalogue may need.
@@ -158,7 +169,7 @@ impl Names {
         names
     }
 
-    fn add(&mut self, name: &str) {
+    pub(super) fn add(&mut self, name: &str) {
         self.0.entry(joaat(name)).or_insert_with(|| name.to_owned());
     }
 
@@ -177,7 +188,7 @@ impl Names {
             .for_each(|t| self.add(t));
     }
 
-    fn of(&self, hash: u32) -> String {
+    pub(super) fn of(&self, hash: u32) -> String {
         self.0.get(&hash).cloned().unwrap_or_else(|| rage_formats::names::value(hash))
     }
 
@@ -197,7 +208,7 @@ impl Names {
         self.named(item_fields(item))
     }
 
-    fn named(&self, fields: Fields) -> Fields {
+    pub(super) fn named(&self, fields: Fields) -> Fields {
         fields.into_iter().map(|(k, v)| (self.show(&k), self.show(&v))).filter(|(_, v)| !v.is_empty()).collect()
     }
 }
@@ -290,6 +301,13 @@ impl Folder {
 
     pub(crate) fn xml(&self, file: &File) -> Option<String> {
         crate::metadata::from_rpf9(&self.rpf, file.index).ok().map(|xml| xml.text)
+    }
+
+    /// A file with its structures, for readers that know which they want.
+    fn meta(&self, file: &File) -> Option<rage_formats::meta::Meta> {
+        let (system, graphics) = crate::rpf9::resource(&self.rpf, file.index).ok()?;
+        let version = rage_formats::meta::VERSION_RDR2;
+        rage_formats::meta::parse(&rage_resource::Resource { version, system, graphics }).ok()
     }
 
     /// Whether a file mentions this hash: cheaper than converting it.

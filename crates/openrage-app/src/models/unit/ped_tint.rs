@@ -26,7 +26,7 @@ fn a_part_without_a_known_name_is_labelled_by_its_file_and_index() {
 }
 
 fn index() -> TextureIndex {
-    let text = "openrage-rdr2-textures 1\nD\ta.rpf\t00000001\nT\tpant_c3_999_ab\t0\nT\tpant_c3_000_ab\t0\n";
+    let text = "openrage-rdr2-textures 2\nD\ta.rpf\t00000001\nT\tpant_c3_999_ab\t0\nT\tpant_c3_000_ab\t0\n";
     TextureIndex::from_text(text).unwrap()
 }
 
@@ -48,10 +48,13 @@ fn a_tinted_colour_texture_is_paired_with_its_palette() {
 }
 
 #[test]
-fn an_entry_of_the_albedo_list_decides_before_the_texture_name() {
+fn an_entry_that_contradicts_the_texture_name_is_doubtful() {
     let xml = format!("<guid>hash_{:08X}</guid>\n<hash_B03B6E39 value=\"false\" />\n", joaat("pant_c3_999_ab"));
     let tinted = TintedAlbedos::from_xml(&xml);
-    assert!(tint_source(&asset("pant_c3_999_ab", "palette_a"), Some(&index()), &tinted, &palettes()).is_none());
+    let pant = joaat("pant_c3_999_ab");
+    assert!(!tinted.is_tinted(pant, Some("pant_c3_999_ab")) && tinted.is_doubtful(pant, Some("pant_c3_999_ab")));
+    assert!(!tinted.is_doubtful(pant, Some("pant_c3_000_ab")) && !tinted.is_doubtful(1, Some("pant_c3_999_ab")));
+    assert!(tint_source(&asset("pant_c3_999_ab", "palette_a"), Some(&index()), &tinted, &palettes()).is_some());
 }
 
 #[test]

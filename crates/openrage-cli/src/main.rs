@@ -123,7 +123,8 @@ fn run() -> Result<()> {
         return cmd_ttpf(path, export.as_deref(), *from, *count, *max_side);
     }
 
-    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions } = &cli.command
+    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions, forms } =
+        &cli.command
     {
         let checks = Checks {
             textures: *textures,
@@ -134,6 +135,7 @@ fn run() -> Result<()> {
             audio: *audio,
             anims: *anims,
             collisions: *collisions,
+            forms: *forms,
         };
         return cmd_rpf8(path, *list, checks);
     }
@@ -182,20 +184,38 @@ fn run() -> Result<()> {
         return cmd_dlc(game_dir.as_deref(), None, cmd);
     }
     // Packing a folder needs no game; with one, archives it has are not created.
-    if let Command::Oiv(OivCommand::Pack { dir, out, package }) = &cli.command {
+    if let Command::Oiv(OivCommand::Pack { dir, target, package_format, out, package }) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
-        return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
+        return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), (*target, *package_format), package);
     }
     // A new dictionary needs no game.
-    if let Command::NewYtd { folder, out, format, size, mips, srgb, linear } = cli.command {
+    if let Command::NewYtd { folder, game_kind, out, format, size, mips, srgb, linear } = cli.command {
         let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
-        return cmd_new_ytd(&folder, &out, &pictures);
+        return cmd_new_ytd(game_kind, folder.as_deref(), &out, &pictures);
+    }
+    // Neither does a file on disk.
+    if let Command::Textures { path, .. } = &cli.command
+        && is_disk_path(path)
+    {
+        return cmd_disk_textures(cli.command);
+    }
+    // Only the presets of a model on disk need the game.
+    if let Command::Materials { path, drawable, sets, presets, buckets, save } = &cli.command
+        && is_disk_path(path)
+    {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        let edits = MaterialEdits { sets, presets, buckets };
+        let keys = openrage_app::load_keys().ok().flatten();
+        return cmd_materials(game_dir.as_deref(), path, *drawable, &edits, save.as_deref(), keys);
     }
     if let Command::Shaders { file, name, out } = &cli.command {
         return cmd_shaders(file, name, out.as_deref());
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
+    }
+    if let Command::Formats { only, markdown } = &cli.command {
+        return cmd_formats(only.as_deref(), *markdown);
     }
     if let Command::Licenses { text, all } = &cli.command {
         return cmd_licenses(text.as_deref(), *all);
@@ -259,6 +279,7 @@ fn run() -> Result<()> {
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
+        | Command::Formats { .. }
         | Command::Resource(_)
         | Command::Licenses { .. } => {
             unreachable!()
@@ -286,6 +307,7 @@ fn run() -> Result<()> {
             media,
             cutscenes,
             rebuild,
+            sample,
             openformats,
         } => {
             let game = single_game(&game_dir, chosen)?;
@@ -305,28 +327,43 @@ fn run() -> Result<()> {
                 rebuild,
                 openformats,
             };
-            run_verify(verify_route::route(game, flags), &game_dir, &path, rebuild, keys)
+            match verify_route::route(game, flags) {
+                verify_route::Route::Gta6Files => cmd_verify_gta6_files(&game_dir, &path, (meta, rebuild), sample),
+                _ if sample.is_some() => bail!("--sample is for GTA VI, with --rebuild or --meta"),
+                route => run_verify(route, &game_dir, &path, rebuild, keys),
+            }
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
-        Command::Textures { path, sets, removes, save, format, size, mips, srgb, linear, .. }
-            if !sets.is_empty() || !removes.is_empty() =>
+        Command::Textures { path, sets, set_all, renames, removes, save, format, size, mips, srgb, linear, .. }
+            if !(sets.is_empty() && set_all.is_empty() && renames.is_empty() && removes.is_empty()) =>
         {
             let pictures =
                 PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
             cmd_edit_textures(
                 &game_dir,
                 &path,
-                TextureEdits { sets: &sets, removes: &removes },
+                TextureEdits { sets: &sets, set_all: &set_all, renames: &renames, removes: &removes },
                 &pictures,
                 save.as_deref(),
                 keys,
             )
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
+        Command::Materials { path, drawable, sets, presets, buckets, save } => {
+            let edits = MaterialEdits { sets: &sets, presets: &presets, buckets: &buckets };
+            cmd_materials(Some(&game_dir), &path, drawable, &edits, save.as_deref(), keys)
+        }
         Command::Index => cmd_index(&game_dir, keys),
-        Command::Model { path, export, render, yaw, anim, outfit } => {
-            let view = ModelOutput { export: export.as_deref(), render: render.as_deref(), yaw, anim: anim.as_deref() };
+        Command::Model { path, export, force, extras, render, yaw, anim, outfit } => {
+            let view = ModelOutput {
+                export: export.as_deref(),
+                force,
+                extras: extras.as_deref(),
+                render: render.as_deref(),
+                yaw,
+                anim: anim.as_deref(),
+            };
             cmd_model(&game_dir, &path, outfit, view, keys)
         }
         Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
@@ -381,9 +418,15 @@ fn run() -> Result<()> {
             outln!("Imported {n} native names; script disassemblies now show them.");
             Ok(())
         }
-        Command::Media { path, frames, every, wav, swf } => {
-            cmd_media(&game_dir, &path, frames.as_deref(), every, wav.as_deref(), swf.as_deref(), keys)
-        }
+        Command::Media { path, frames, every, wav, swf, import_swf } => cmd_media(
+            &game_dir,
+            &path,
+            frames.as_deref(),
+            every,
+            wav.as_deref(),
+            (swf.as_deref(), import_swf.as_deref()),
+            keys,
+        ),
         Command::Script { path, out, strings } => cmd_script(&game_dir, &path, out.as_deref(), strings, keys),
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
@@ -404,6 +447,7 @@ fn run() -> Result<()> {
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("ycd-write is for Red Dead Redemption 2 only so far"),
         },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Compare { a, b, max } => cmd_compare(&game_dir, (&a, &b), max, keys),
         Command::Audio { path, replace_channel, save, .. } if !replace_channel.is_empty() => {
             match single_game(&game_dir, chosen)? {
                 Game::Gta5(_) => cmd_replace_stream_channels(&game_dir, &path, &replace_channel, save.as_deref(), keys),
@@ -412,12 +456,13 @@ fn run() -> Result<()> {
         }
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
-            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => bail!("--replace works for GTA IV's sounds"),
+            Game::Rdr2 | Game::Gta6 => cmd_rdr2_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
+            Game::Gta5(_) => cmd_replace_sounds(&game_dir, &path, &replace, save.as_deref(), keys),
         },
         Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
             Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => {
-                if openrage_app::audiodata::is_audio_data(&path) {
+                if openrage_app::audiodata::in_gta5(&path) {
                     let show = AudioDataShow::new(entries, find, entry);
                     cmd_audio_data(&game_dir, &path, &show, keys)
                 } else {
@@ -428,6 +473,10 @@ fn run() -> Result<()> {
         Command::Put { file, target } => cmd_put(&game_dir, &file, &target, keys),
         Command::Rm { path } => cmd_edit(&game_dir, &path, Op::Remove, &format!("Removed {path}"), keys),
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),
+        Command::NewMap { path } => {
+            let data = openrage_app::new_map::empty(&game_dir, &path, keys.clone())?;
+            cmd_edit(&game_dir, &path, Op::Set(data), &format!("Created {path}"), keys)
+        }
         Command::Mkdir { path } => cmd_edit(&game_dir, &path, Op::CreateDir, &format!("Created folder {path}"), keys),
         Command::History => cmd_history(&game_dir),
         Command::Dlc(cmd) => cmd_dlc(Some(&game_dir), keys, &cmd),
@@ -443,7 +492,10 @@ fn run() -> Result<()> {
         Command::Originals { restore, restore_all, yes } => {
             cmd_originals(&game_dir, restore.as_deref(), restore_all, yes)
         }
-        Command::Mods { changes, deep } => cmd_mods(&game_dir, changes, deep, keys),
+        Command::Mods { export: Some(out), .. } => cmd_export_gta6_mods(&game_dir, &out),
+        Command::Mods { install: Some(pack), .. } => cmd_install_gta6_mods(&game_dir, &pack),
+        Command::Mods { changes, deep, .. } => cmd_mods(&game_dir, changes, deep, keys),
+        Command::Defragment { archives } => cmd_defragment(&game_dir, &archives, keys),
         Command::Repack { archive, out, sets, removes } => cmd_repack(&game_dir, &archive, &out, &sets, &removes, keys),
         Command::Search { query, limit, lang } => {
             let lang = match lang.as_deref() {

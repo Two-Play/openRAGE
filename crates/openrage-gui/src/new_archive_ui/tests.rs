@@ -4,20 +4,20 @@ use openrage_app::new_archive::Placement;
 
 #[test]
 fn a_packed_folder_is_named_after_it() {
-    assert_eq!(packed_name(Path::new("/tmp/my mod")), "my mod.rpf");
-    assert_eq!(packed_name(Path::new("/tmp/dlc.RPF")), "dlc.RPF");
-    assert_eq!(packed_name(Path::new("/tmp/x.ydr")), "x.ydr.rpf");
-    assert_eq!(packed_name(Path::new("/")), "new.rpf");
+    assert_eq!(packed_name(Path::new("/tmp/my mod"), "rpf"), "my mod.rpf");
+    assert_eq!(packed_name(Path::new("/tmp/dlc.RPF"), "rpf"), "dlc.RPF");
+    assert_eq!(packed_name(Path::new("/tmp/x.ydr"), "rpf"), "x.ydr.rpf");
+    assert_eq!(packed_name(Path::new("/"), "rpf"), "new.rpf");
 }
 
 #[test]
 fn a_name_without_extension_gets_rpf_unless_that_file_exists() {
     let s = Scratch::new("rpfext");
-    assert_eq!(with_rpf_extension(s.path().join("a.rpf")), s.path().join("a.rpf"));
-    assert_eq!(with_rpf_extension(s.path().join("a.txt")), s.path().join("a.txt"));
-    assert_eq!(with_rpf_extension(s.path().join("a")), s.path().join("a.rpf"));
+    assert_eq!(with_extension(s.path().join("a.rpf"), "rpf"), s.path().join("a.rpf"));
+    assert_eq!(with_extension(s.path().join("a.txt"), "rpf"), s.path().join("a.txt"));
+    assert_eq!(with_extension(s.path().join("a"), "rpf"), s.path().join("a.rpf"));
     s.write("b.rpf", b"");
-    assert_eq!(with_rpf_extension(s.path().join("b")), s.path().join("b"));
+    assert_eq!(with_extension(s.path().join("b"), "rpf"), s.path().join("b"));
 }
 
 #[test]
@@ -134,4 +134,46 @@ fn an_empty_and_a_packed_archive_are_written_in_the_background() {
     pack(&ui, Some(game_path(&s)), s.path().join("source"), packed.clone());
     assert!(ui.get_busy());
     wait_for(packed);
+}
+
+#[test]
+fn gta4_gets_an_image_archive_in_the_open_folder() {
+    let s = Scratch::new("new-img");
+    s.write("game/GTAIV.exe", b"");
+    s.write("game/pc/data/a.txt", b"");
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    crate::callbacks::wire_archive(&ui);
+    ui.set_edit_mode(true);
+    navigate_now(&ui, "pc/data", true);
+    folder_action(&ui, "new-archive");
+    assert_eq!(ui.get_prompt_value(), "new.img");
+    archive_ops::prompt_accepted(&ui, "mine");
+    assert!(game_path(&s).join("update/pc/data/mine.img").is_file());
+    assert!(ui.get_status().contains("images.txt"), "{}", ui.get_status());
+    with_app(|a| assert_eq!(a.listing.as_ref().unwrap().items[a.selected.unwrap()].name, "mine.img"));
+    folder_action(&ui, "new-archive");
+    archive_ops::prompt_accepted(&ui, "other.rpf");
+    assert!(ui.get_status_error().contains("only as .img"), "{}", ui.get_status_error());
+}
+
+#[test]
+fn an_archive_is_created_in_the_open_folder_and_selected() {
+    let s = game_folder();
+    s.write("game/x64/a.txt", b"");
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    crate::callbacks::wire_archive(&ui);
+    navigate_now(&ui, "x64", true);
+    folder_action(&ui, "new-archive");
+    assert!(ui.get_prompt_visible());
+    assert_eq!(ui.get_prompt_value(), "new.rpf");
+    archive_ops::prompt_accepted(&ui, "mine");
+    assert_eq!(ui.get_status(), "Unlock editing first.");
+    ui.set_edit_mode(true);
+    folder_action(&ui, "new-archive");
+    archive_ops::prompt_accepted(&ui, "mine");
+    assert!(game_path(&s).join("mods/x64/mine.rpf").is_file());
+    assert!(!game_path(&s).join("x64/mine.rpf").exists());
+    with_app(|a| assert_eq!(a.listing.as_ref().unwrap().items[a.selected.unwrap()].name, "mine.rpf"));
 }

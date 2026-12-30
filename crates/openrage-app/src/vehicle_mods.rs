@@ -6,12 +6,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use rage_crypto::GtaVKeys;
 use rage_rpf::{Rpf7, vfs};
 use rayon::prelude::*;
 
 use crate::assets::paint::Paint;
+use crate::detect::mods_state;
 
 /// A mod part of a vehicle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,18 +67,22 @@ struct Index {
     variations: HashMap<String, Vec<Vec<usize>>>,
 }
 
-fn indexes() -> &'static Mutex<HashMap<PathBuf, Arc<Index>>> {
-    static INDEXES: OnceLock<Mutex<HashMap<PathBuf, Arc<Index>>>> = OnceLock::new();
+/// The index of a game and the [`mods_state`] it was read with.
+type Known = (Vec<(PathBuf, u64, Option<SystemTime>)>, Arc<Index>);
+
+fn indexes() -> &'static Mutex<HashMap<PathBuf, Known>> {
+    static INDEXES: OnceLock<Mutex<HashMap<PathBuf, Known>>> = OnceLock::new();
     INDEXES.get_or_init(Default::default)
 }
 
 fn index(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Arc<Index> {
-    if let Some(i) = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned()) {
+    let mods = mods_state(game_dir);
+    if let Some((_, i)) = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned()).filter(|(of, _)| *of == mods) {
         return i;
     }
     let built = Arc::new(build(game_dir, keys));
     if let Ok(mut m) = indexes().lock() {
-        m.insert(game_dir.to_path_buf(), built.clone());
+        m.insert(game_dir.to_path_buf(), (mods, built.clone()));
     }
     built
 }
@@ -140,24 +146,14 @@ pub fn kind_label(kind: &str) -> String {
 
 fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Index {
     crate::progress::set("Finding the vehicle mod parts", 0, 0);
-    let mut rpfs = Vec::new();
-    crate::detect::collect_rpfs(game_dir, &mut rpfs);
     // Updates last, so their parts and placements win.
-    rpfs.sort_by_key(|p| p.strip_prefix(game_dir).is_ok_and(|r| r.starts_with("update")));
+    let rpfs = crate::detect::rpfs_in_reading_order(game_dir);
     let found: Vec<Found> = rpfs
         .par_iter()
-        .map(|p| {
-            let rel = p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        .map(|(rel, p)| {
             let mut found = Found::default();
             let Ok(rpf) = Rpf7::open(p, keys.clone()) else { return found };
-            vfs::walk(
-                &rpf,
-                Rpf7::ROOT,
-                &rel,
-                true,
-                &mut |a, id, path| read_entry(a, id, path, &mut found),
-                &mut |_| {},
-            );
+            vfs::walk(&rpf, Rpf7::ROOT, rel, true, &mut |a, id, path| read_entry(a, id, path, &mut found), &mut |_| {});
             found
         })
         .collect();

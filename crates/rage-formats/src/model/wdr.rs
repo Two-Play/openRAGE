@@ -32,6 +32,7 @@ use rage_resource::{Resource, ResourceError};
 use crate::drawable::{
     Bone, Drawable, Encoding, Mesh, Shader, Skeleton, VertexLayout, bad, floats, legacy_layout, push_attributes, vec3,
 };
+use crate::shaders::is_gta4_paint;
 use crate::ytd;
 
 mod fragment;
@@ -46,17 +47,17 @@ pub const TYPE_FRAGMENT: u32 = 112;
 
 const MAX_GEOMETRIES: u64 = 4096;
 
-pub(super) fn ptr(res: &Resource, at: u64) -> Result<u64, ResourceError> {
+pub(crate) fn ptr(res: &Resource, at: u64) -> Result<u64, ResourceError> {
     res.u32(at).map(u64::from)
 }
 
 /// A non-null pointer that lies inside the resource.
-pub(super) fn valid(res: &Resource, p: u64) -> bool {
+pub(crate) fn valid(res: &Resource, p: u64) -> bool {
     p != 0 && res.bytes(p, 1).is_ok()
 }
 
 /// A pointer list header (`{pointer, u16 count}`) as addresses.
-pub(super) fn pointer_list(res: &Resource, header: u64) -> Result<Vec<u64>, ResourceError> {
+pub(crate) fn pointer_list(res: &Resource, header: u64) -> Result<Vec<u64>, ResourceError> {
     let list = ptr(res, header)?;
     let count = res.u16(header + 4)? as u64;
     if count > MAX_GEOMETRIES {
@@ -209,16 +210,11 @@ fn read_shader(res: &Resource, s: u64) -> Result<Shader, ResourceError> {
         if let Some(name) = texture_param(res, params + p * 4, types + p)? {
             shader.add_sampler(res.u32(hashes + p * 4).unwrap_or(0), name);
         }
-        if res.u32(hashes + p * 4).ok() == Some(joaat("matDiffuseColor")) && is_paint(shader.name_hash) {
+        if res.u32(hashes + p * 4).ok() == Some(joaat("matDiffuseColor")) && is_gta4_paint(shader.name_hash) {
             shader.name_hash = paint_of(res, ptr(res, params + p * 4)?);
         }
     }
     Ok(shader)
-}
-
-/// Vehicle paint: `gta_vehicle_paint1` to `…paint3` (with other textures, not other colours).
-fn is_paint(shader: u32) -> bool {
-    ["gta_vehicle_paint1", "gta_vehicle_paint2", "gta_vehicle_paint3"].iter().any(|n| joaat(n) == shader)
 }
 
 /// The paint shader that stands for the colour a vehicle's paint takes: its
@@ -235,7 +231,7 @@ fn paint_of(res: &Resource, colour: u64) -> u32 {
 }
 
 /// Where a shader's parameters are: data pointers, count, types, name hashes.
-fn shader_params(res: &Resource, s: u64) -> Result<(u64, u64, u64, u64), ResourceError> {
+pub(in crate::model) fn shader_params(res: &Resource, s: u64) -> Result<(u64, u64, u64, u64), ResourceError> {
     Ok((ptr(res, s + 0x14)?, res.u32(s + 0x1C)?.min(128) as u64, ptr(res, s + 0x24)?, ptr(res, s + 0x34)?))
 }
 

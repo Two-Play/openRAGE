@@ -46,7 +46,7 @@ const SINGLE: &[Case] = &[
     (&["GTA5.exe"],          ["gta5", "Some(\"GTA V\")",          "Gta5", "mods",        "Some(Gta5(Legacy))", "Found(GTA V)"]),
     (&["GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods",        "Some(Gta5(Legacy))", "Found(GTA V Enhanced)"]),
     (&["GTAIV.exe"],         ["gta4", "Some(\"GTA IV\")",         "Gta4", "update",      "Some(Gta4)", "Found(GTA IV)"]),
-    (&["RDR2.exe"],          ["rdr2", "Some(\"RDR2\")",           "Rdr2", "lml/replace", "None",       "Found(RDR2)"]),
+    (&["RDR2.exe"],          ["rdr2", "Some(\"RDR2\")",           "Rdr2", "lml/replace", "Some(Rdr2)", "Found(RDR2)"]),
     // GTA VI: the plugin way has no GTA VI and says GTA V.
     (&["game_scarlett_master.exe"], ["gta6", "Some(\"GTA VI\")",  "Gta5", "mods",        "Some(Gta6)", "Found(GTA VI)"]),
     // No game: `batch` and `plugins` fall back to GTA V.
@@ -59,14 +59,14 @@ const SEVERAL: &[Case] = &[
     (&["GTA5.exe", "GTA5_Enhanced.exe"], ["gta5", "Some(\"GTA V Enhanced\")", "Gta5", "mods", "Some(Gta5(Legacy))", "Found(GTA V Enhanced)"]),
     // GTA IV and GTA V: all ways say GTA IV except `game_name`, which says GTA V (it asks GTA V first).
     (&["GTAIV.exe", "GTA5.exe"],   ["gta4", "Some(\"GTA V\")", "Gta4", "update",      "Some(Gta4)", "Ambiguous(GTA IV, GTA V)"]),
-    // RDR2 and GTA V: all old ways say RDR2 (`assets` has no RDR2 and leaves GTA V out too).
+    // RDR2 and GTA V: all old ways say RDR2 (`assets` says neither).
     (&["RDR2.exe", "GTA5.exe"],    ["rdr2", "Some(\"RDR2\")",  "Rdr2", "lml/replace", "None",       "Ambiguous(GTA V, RDR2)"]),
     // GTA IV and RDR2: `overlay` and `assets` say GTA IV, the others RDR2 (they ask RDR2 first).
     (&["GTAIV.exe", "RDR2.exe"],   ["rdr2", "Some(\"RDR2\")",  "Rdr2", "update",      "Some(Gta4)", "Ambiguous(GTA IV, RDR2)"]),
     // A stray GTA VI program next to GTA IV or GTA V: the old ways keep the other game.
     (&["GTAIV.exe", "game_scarlett_master.exe"], ["gta4", "Some(\"GTA IV\")", "Gta4", "update", "Some(Gta4)", "Ambiguous(GTA IV, GTA VI)"]),
     (&["GTA5.exe", "game_scarlett_master.exe"],  ["gta5", "Some(\"GTA V\")",  "Gta5", "mods",   "Some(Gta5(Legacy))", "Ambiguous(GTA V, GTA VI)"]),
-    (&["RDR2.exe", "game_scarlett_master.exe"],  ["rdr2", "Some(\"RDR2\")",   "Rdr2", "lml/replace", "None", "Ambiguous(RDR2, GTA VI)"]),
+    (&["RDR2.exe", "game_scarlett_master.exe"],  ["rdr2", "Some(\"RDR2\")",   "Rdr2", "lml/replace", "Some(Rdr2)", "Ambiguous(RDR2, GTA VI)"]),
 ];
 
 #[test]

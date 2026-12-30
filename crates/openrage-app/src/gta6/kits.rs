@@ -11,7 +11,8 @@
 //!
 //! What is worn is coloured in one of three ways: by a picture, by a mask
 //! that says which of the item's three palette colours goes where, or (most
-//! clothes) by the game itself, where the file only has an average colour.
+//! clothes) by the game itself, from the set of materials the item names (see
+//! [`super::surfaces`]). Of some of these the file has an average colour, too.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -54,6 +55,8 @@ const COMPONENTS: &str = "hash_FB5BB20D";
 /// colours picked from it, and its tags.
 const PARENT: &str = "hash_080EEC39";
 const PALETTE: &str = "hash_5ECF9331";
+/// An item's set of materials.
+const MATERIALS: &str = "hash_E13EBAF8";
 const PICKS: [&str; 3] = ["hash_C4D75D79", "hash_F4FB3DEC", "hash_AB5D2A85"];
 const TAGS: &str = "hash_12F85293";
 /// The tag with the head a person has in place of the base head.
@@ -65,6 +68,44 @@ const COLOUR: &str = "hash_46D26D93";
 const LOOK: &str = "hash_E7CB9E1B";
 const LOOK_MODEL: &str = "hash_41ACF8EB";
 const LOOK_ALBEDO: &str = "hash_EAD733FC";
+/// Bodies and clothes are cut into numbered segments, the numbers of each kind (body, shirts, trousers …) in a
+/// space of their own: that of the state's model, and for each space the segments nobody sees under it.
+const SPACE: &str = "hash_1D52BC91";
+const COVERS: &str = "hash_35FF19D7";
+
+/// A set of segments: bit `n` is the segment `n + 1`. Segment 0 is what nothing covers.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Segments([u64; 4]);
+
+impl Segments {
+    /// From the numbers of the bits (`bit0 bit17`).
+    pub(super) fn read(text: &str) -> Self {
+        let mut set = Self::default();
+        for bit in text.split_whitespace().filter_map(|t| t.strip_prefix("bit")?.parse::<u8>().ok()) {
+            set.0[usize::from(bit / 64)] |= 1 << (bit % 64);
+        }
+        set
+    }
+
+    pub fn has(&self, segment: u8) -> bool {
+        segment.checked_sub(1).is_some_and(|bit| self.0[usize::from(bit / 64)] >> (bit % 64) & 1 != 0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0 == [0; 4]
+    }
+}
+
+/// The segments of the piece `of` that the others cover.
+pub(crate) fn covered(pieces: &[Piece], of: usize) -> Segments {
+    let space = pieces[of].space;
+    let others = pieces.iter().enumerate().filter(|(i, _)| *i != of && space != 0).flat_map(|(_, piece)| &piece.covers);
+    let mut all = Segments::default();
+    for (_, set) in others.filter(|(theirs, _)| *theirs == space) {
+        all.0.iter_mut().zip(set.0).for_each(|(all, set)| *all |= set);
+    }
+    all
+}
 
 /// Assemblies lie at most this deep in each other, and so do parents.
 const MAX_DEPTH: usize = 8;
@@ -79,6 +120,9 @@ struct State {
     /// The model and the colour picture, by the hash of their names (0: none).
     model: u64,
     albedo: u64,
+    /// What the segments of its model are numbered in, and which of the others' it covers.
+    space: u32,
+    covers: Vec<(u32, Segments)>,
 }
 
 #[derive(Debug, Default)]
@@ -86,6 +130,7 @@ struct Item {
     parent: u32,
     palette: u32,
     picks: [u8; 3],
+    materials: u32,
     head: Option<u32>,
     states: Vec<State>,
 }
@@ -107,10 +152,17 @@ pub(crate) struct Piece {
     pub head: Option<u32>,
     /// The colour picture (0: none).
     pub albedo: u64,
-    /// Its average colour, or the one picked for it.
+    /// Its average colour.
     pub colour: Option<[u8; 3]>,
+    /// The one picked for the whole piece.
+    pub picked: Option<[u8; 3]>,
+    /// Its set of materials (0: none).
+    pub materials: u32,
     /// The colours picked from the palette; `None` without one.
     pub palette: Option<[Option<[u8; 3]>; 3]>,
+    /// What the segments of its model are numbered in (0: it has none), and those of other pieces it covers.
+    pub space: u32,
+    pub covers: Vec<(u32, Segments)>,
 }
 
 fn number64(node: Xml, name: &str) -> u64 {
@@ -191,8 +243,12 @@ impl Kit {
             model,
             head: line.iter().find_map(|item| item.head),
             albedo: states.iter().map(|s| s.albedo).find(|a| *a != 0).unwrap_or(0),
-            colour: states.iter().find_map(|s| s.colour).or(first),
+            colour: states.iter().find_map(|s| s.colour),
+            picked: first,
+            materials: line.iter().map(|item| item.materials).find(|m| *m != 0).unwrap_or(0),
             palette,
+            space: states.iter().map(|s| s.space).find(|s| *s != 0).unwrap_or(0),
+            covers: states.iter().map(|s| &s.covers).find(|c| !c.is_empty()).cloned().unwrap_or_default(),
         })
     }
 }
@@ -205,6 +261,7 @@ impl Item {
             parent: child_hash(item, PARENT).unwrap_or_default(),
             palette: child_hash(item, PALETTE).unwrap_or_default(),
             picks: PICKS.map(|name| number(item, name).and_then(|n| u8::try_from(n).ok()).unwrap_or(NO_PICK)),
+            materials: child_hash(item, MATERIALS).unwrap_or_default(),
             head: list(item, TAGS).into_iter().find(tag).and_then(first).map(|v| value_hash(&v)).filter(|h| *h != 0),
             states: list(item, "States").into_iter().map(State::read).collect(),
         }
@@ -220,7 +277,15 @@ impl State {
             let [_, r, g, b] = c.to_be_bytes();
             [r, g, b]
         });
+        let set = |item: Xml| {
+            let segments =
+                Segments::read(&item.descendants().filter(Xml::is_element).find_map(simple_value).unwrap_or_default());
+            let space = value_hash(item.attribute("key")?);
+            (!segments.is_empty()).then_some((space, segments))
+        };
         State {
+            space: child_hash(state, SPACE).unwrap_or_default(),
+            covers: list(state, COVERS).into_iter().filter_map(set).collect(),
             name: child_hash(state, STATE).unwrap_or_default(),
             colour,
             model: key(LOOK_MODEL),
@@ -363,8 +428,10 @@ impl Wardrobe {
             let (kits, known) = self.kits.as_ref().context("the game's kits cannot be read")?;
             let index = *known.get(&ped.kit).context("the ped's kit was not found")?;
             let kit = Kit::parse(&crate::metadata::from_rpf9(kits, index)?.text).context("this is not a kit")?;
-            let outfit = self.outfits.get(&ped.name).and_then(|o| o.first()).context("the ped has no outfit")?;
-            Ok(Dressed { skeleton: ped.skeleton, pieces: kit.pieces(*outfit, &self.palettes) })
+            let outfits = self.outfits.get(&ped.name).filter(|o| !o.is_empty()).context("the ped has no outfit")?;
+            let pieces = first_seen(outfits.iter().map(|outfit| kit.pieces(*outfit, &self.palettes)))
+                .context("the game shows nobody here: the ped's kit has only a hidden plane")?;
+            Ok(Dressed { skeleton: ped.skeleton, pieces })
         };
         Some(dress())
     }
@@ -380,6 +447,15 @@ impl Wardrobe {
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned();
         Some((stem, rpf, i))
     }
+}
+
+/// The model of peds that are only there for the game's scripts: a plane nobody sees.
+const HIDDEN: &str = "scextrahiddenpoly_fr1_001_regular_ws00_full";
+
+/// What is worn in the first outfit that is more than a hidden plane.
+fn first_seen(mut outfits: impl Iterator<Item = Vec<Piece>>) -> Option<Vec<Piece>> {
+    let hidden = hash64(HIDDEN.as_bytes());
+    outfits.find(|pieces| pieces.is_empty() || pieces.iter().any(|piece| piece.model != hidden))
 }
 
 /// The ped that the skeleton `stem` was made for: the one of the same name,
@@ -432,7 +508,7 @@ fn picture(rgba: &[u8], mask: usize) -> Picture {
 }
 
 /// The pixels of a texture's largest level.
-fn pixels(texture: &Texture) -> Option<Vec<u8>> {
+pub(super) fn pixels(texture: &Texture) -> Option<Vec<u8>> {
     let mut rgba = texture.to_rgba()?;
     rgba.truncate(texture.width as usize * texture.height as usize * 4);
     Some(rgba)
@@ -492,7 +568,20 @@ pub(crate) fn colouring(piece: &Piece, stored: &dyn Fn(u64) -> Option<Texture>) 
             _ => return Some(Colouring { texture: Texture { data: Vec::new(), ..texture }, picture: true }),
         }
     }
-    Some(Colouring { texture: plain(piece.colour?), picture: false })
+    Some(Colouring { texture: plain(piece.colour.or(piece.picked)?), picture: false })
+}
+
+/// How far apart (of 255, over the channels) the average colour of a piece and the first colour of its
+/// materials are at most: what is farther has a print or a pattern that is not read. Of five eighths of
+/// the pieces with both it is less.
+const SAME: u32 = 32;
+
+/// Whether the colours of the set of materials are those of the piece; without an average colour
+/// nothing speaks against them.
+pub(crate) fn fits(piece: &Piece, slots: &super::surfaces::Slots) -> bool {
+    let (Some(average), Some(first)) = (piece.colour, slots[0]) else { return true };
+    let apart: u32 = first.iter().zip(average).map(|(a, b)| u32::from(a.abs_diff(b))).sum();
+    apart <= SAME * 3
 }
 
 /// A plain texture of an average colour, named after it.

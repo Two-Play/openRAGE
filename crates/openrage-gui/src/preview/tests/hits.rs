@@ -169,7 +169,7 @@ fn what_the_folder_says_a_file_is_decides_its_kind_in_the_list() {
     let ped = tagged_item("a.ymt", ItemKind::Ped);
     let panel = hit.panel_item(Some(ped));
     assert_eq!(panel.kind, ItemKind::Ped);
-    assert!(matches!(special_preview(&panel), Some(SpecialPreview::Model)));
+    assert!(matches!(special_preview(&panel, None), Some(SpecialPreview::Model)));
     // Without the folder's word the tag stays, and the reason a file matched is not a detail of it.
     let unknown = hit.panel_item(None);
     assert_eq!((unknown.kind, unknown.info.as_str()), (ItemKind::Resource, ""));
@@ -187,7 +187,7 @@ fn the_details_of_a_hit_are_the_files_own() {
     let hit = HitJob { item: tagged_item("a.ydr", ItemKind::Resource), search: true };
     let mut found = tagged_item("a.ydr", ItemKind::Resource);
     found.info = "v171".into();
-    assert_eq!(value(&selection_info(&hit.panel_item(Some(found))), "Version"), Some("v171"));
+    assert_eq!(value(&selection_info(&hit.panel_item(Some(found)), false), "Version"), Some("v171"));
     // A change keeps what says how it changed.
     let change = HitJob { item: tagged_item("a.ydr", ItemKind::File), search: false };
     assert_eq!(change.panel_item(Some(tagged_item("a.ydr", ItemKind::File))).info, "name");

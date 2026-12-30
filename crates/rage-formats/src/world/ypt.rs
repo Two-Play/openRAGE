@@ -12,6 +12,9 @@
 //! emitter rules keep their name at `0x20`, particle rules at `0x190`. Only the
 //! names are read so far.
 
+use std::collections::HashSet;
+
+use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{self, Drawable};
@@ -135,6 +138,34 @@ pub fn parse(res: &Resource) -> Result<ParticleDictionary, ResourceError> {
     }
     out.errors = errors;
     Ok(out)
+}
+
+/// The address of the texture dictionary of a GTA V particle dictionary.
+pub fn texture_list(res: &Resource) -> Result<u64, ResourceError> {
+    res.u64(Resource::ROOT + 0x20)
+}
+
+/// The names of the textures something other than the texture list refers to: particle rules keep the address
+/// of each texture they use, or only the hash of its name. What refers to it need not be understood for this.
+pub fn textures_in_use(res: &Resource) -> Result<Vec<String>, ResourceError> {
+    let dict = texture_list(res)?;
+    let (hashes, list) = (res.u64(dict + 0x20)?, res.u64(dict + 0x30)?);
+    let count = u64::from(res.u16(dict + 0x38)?);
+    let own = [hashes..hashes + count * 4, list..list + count * 8];
+    let is_own = |at: usize| own.iter().any(|r| r.contains(&(Resource::ROOT + at as u64)));
+    let words = res.system.as_chunks::<8>().0.iter().enumerate().filter(|(i, _)| !is_own(i * 8));
+    let pointers: HashSet<u64> = words.map(|(_, w)| u64::from_le_bytes(*w)).collect();
+    let words = res.system.as_chunks::<4>().0.iter().enumerate().filter(|(i, _)| !is_own(i * 4));
+    let numbers: HashSet<u32> = words.map(|(_, w)| u32::from_le_bytes(*w)).collect();
+    let mut used = Vec::new();
+    for i in 0..count {
+        let texture = res.u64(list + i * 8)?;
+        let name = res.string(res.u64(texture + 0x28)?)?;
+        if pointers.contains(&texture) || numbers.contains(&joaat(&name.to_ascii_lowercase())) {
+            used.push(name);
+        }
+    }
+    Ok(used)
 }
 
 #[cfg(test)]

@@ -311,3 +311,30 @@ fn rdr2_peds_are_listed_with_the_player_first_then_story_characters_once_each() 
     assert!(found.iter().all(|c| c.tags.is_none()));
     assert!(rdr2_ped_candidates(&game, Vec::new()).is_empty());
 }
+
+#[test]
+fn a_gta_vi_clip_is_chosen_by_the_models_name_then_by_its_bones() {
+    let bone = |name: &str| drawable::Bone {
+        name: name.into(),
+        tag: 0,
+        parent: -1,
+        translation: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: [1.0; 3],
+    };
+    let skeleton = drawable::Skeleton { bones: vec![bone("head"), bone("arm")] };
+    let moves = |names: &[&str]| {
+        let hashed = |n: &&str| BoneTrack { bone_hash: rage_core::hash::joaat(n), ..track(0, 1) };
+        animation(names.iter().map(hashed).collect())
+    };
+    let mut dict = ClipDictionary {
+        clips: vec![clip("other", 2), clip("both", 0), clip("sprinkler_02a", 1)],
+        animations: vec![moves(&["head", "arm"]), moves(&["head"]), moves(&["leg"])],
+    };
+    assert_eq!(best_clip_by_hash(&dict, &skeleton, "a.rpf/Sprinkler_02a.#ft"), Some(2));
+    assert_eq!(best_clip_by_hash(&dict, &skeleton, "a.rpf/lamp.#ft"), Some(1));
+    // Named after the model, but it moves none of its bones.
+    assert_eq!(best_clip_by_hash(&dict, &skeleton, "a.rpf/other.#ft"), Some(1));
+    dict.animations = vec![animation(vec![track(1, 1)])];
+    assert_eq!(best_clip_by_hash(&dict, &skeleton, "a.rpf/lamp.yft"), None);
+}

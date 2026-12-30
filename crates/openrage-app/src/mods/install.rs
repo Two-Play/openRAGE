@@ -23,6 +23,7 @@ use crate::journal::Journal;
 mod copy;
 mod ops;
 pub use copy::{LooseFile, LooseRoot, copy_loose, duplicate_to_overlay, is_archive_name};
+pub(crate) use copy::{check_target, write_gta6};
 use ops::apply_ops;
 
 /// A virtual path split into its top-level archive and the path inside it.
@@ -79,6 +80,11 @@ pub struct Applied {
     /// True if the archive was copied into the mods folder first.
     pub created: bool,
     pub stats: CommitStats,
+}
+
+/// The overlay folder, whether it is there yet or not.
+pub(crate) fn mods_dir_path(game_dir: &Path) -> PathBuf {
+    rage_mods::mods_dir(game_dir).unwrap_or_else(|| game_dir.join(rage_mods::overlay::folder_name(game_dir)))
 }
 
 pub(crate) fn mods_dir_or_create(game_dir: &Path) -> Result<PathBuf> {
@@ -145,8 +151,7 @@ pub fn apply_to(
     description: &str,
     dest: Dest,
 ) -> Result<Applied> {
-    let mods = mods_dir_or_create(game_dir)?;
-    apply_on(game_dir, keys, archive, ops, description, &Journal::new(&mods), dest)
+    apply_on(game_dir, keys, archive, ops, description, &Journal::new(&mods_dir_path(game_dir)), dest)
 }
 
 /// Like [`apply`], recording in `journal` (the mods folder's, e.g. one step of several changes).
@@ -158,7 +163,6 @@ pub fn apply_in(
     description: &str,
     journal: &Journal,
 ) -> Result<Applied> {
-    mods_dir_or_create(game_dir)?;
     apply_on(game_dir, keys, archive, ops, description, journal, Dest::chosen(game_dir))
 }
 
@@ -184,13 +188,12 @@ pub(crate) fn apply_grouped_to(
     group: Option<&str>,
     dest: Dest,
 ) -> Result<Applied> {
-    let mods = mods_dir_or_create(game_dir)?;
-    let journal = Journal::new(&mods).grouped(group);
+    let journal = Journal::new(&mods_dir_path(game_dir)).grouped(group);
     apply_on(game_dir, keys, archive, ops, description, &journal, dest)
 }
 
 /// Applies `ops` to `archive` at `dest`, by the archive's kind.
-fn apply_on(
+pub(crate) fn apply_on(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
     archive: &str,
@@ -199,6 +202,10 @@ fn apply_on(
     journal: &Journal,
     dest: Dest,
 ) -> Result<Applied> {
+    // First, as nothing may be created or copied for these: the largest archive takes 76 GB.
+    if crate::gta6::install::is_archive(game_dir, archive) {
+        return crate::gta6::install::apply(game_dir, archive, ops, description, (journal, dest));
+    }
     let mods = &mods_dir_or_create(game_dir)?;
     if rage_mods::overlay::is_rdr2(game_dir) {
         return apply_rdr2(game_dir, mods, archive, ops, description, (journal, dest));
@@ -206,7 +213,10 @@ fn apply_on(
     if archive.to_ascii_lowercase().ends_with(".img") {
         return apply_img(game_dir, mods, archive, ops, description, (journal, dest));
     }
-    let gta4 = vfs::find_case_insensitive(game_dir, archive).is_some_and(|p| rage_rpf::Gta4Archive::file_is_gta4(&p));
+    // The overlay folder's file counts as well: a package made there has none in the game.
+    let gta4 = [mods.as_path(), game_dir]
+        .iter()
+        .any(|root| vfs::find_case_insensitive(root, archive).is_some_and(|p| rage_rpf::Gta4Archive::file_is_gta4(&p)));
     if gta4 {
         return apply_gta4_rpf(game_dir, mods, archive, ops, description, (journal, dest));
     }
@@ -426,7 +436,7 @@ pub fn can_write_in_game(game_dir: &Path) -> bool {
     Game::detect(game_dir) != Detection::Found(Game::Gta6)
 }
 
-fn same_game(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_game(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         let p = crate::gta4::normalize_dir(p);
         p.canonicalize().unwrap_or(p)
@@ -526,6 +536,8 @@ fn copy_target(game_dir: &Path, mods: &Path, rel: &str, dest: Dest) -> Option<Pa
     match dest {
         // RDR2's lml/replace takes single files, never a whole archive.
         Dest::Overlay if in_mods || rage_mods::overlay::is_rdr2(game_dir) => None,
+        // Nor does GTA VI's mods folder.
+        _ if crate::gta6::install::is_archive(game_dir, rel) => None,
         Dest::Overlay => Some(partial_copy(&mods.join(rel))),
         Dest::Game { keep_original: true } if !in_mods => {
             let kept = originals_dir(mods).join(rel);
@@ -656,6 +668,43 @@ pub fn apply_at(
     apply(game_dir, keys, &target.archive, &[(target.inner, op)], description)
 }
 
+/// Applies changes to files in one or more archives as one step to undo; gives an [`Applied`] per archive.
+pub fn apply_step(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    changes: Vec<(String, Op)>,
+    description: &str,
+    dest: Dest,
+) -> Result<Vec<Applied>> {
+    let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
+    for (vpath, op) in changes {
+        let t = split(game_dir, &vpath).with_context(|| format!("{vpath} is not inside an archive"))?;
+        match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
+            Some((_, list)) => list.push((t.inner, op)),
+            None => grouped.push((t.archive, vec![(t.inner, op)])),
+        }
+    }
+    let mods = mods_dir_or_create(game_dir)?;
+    // A single archive needs no step of its own.
+    let several = grouped.len() > 1;
+    let journal = Journal::new(&mods);
+    let step = journal.step_name(description);
+    let journal = if several { journal.one_step(&step) } else { journal };
+    let mut done = Vec::new();
+    for (archive, ops) in grouped {
+        match apply_on(game_dir, keys.clone(), &archive, &ops, description, &journal, dest) {
+            Ok(applied) => done.push(applied),
+            // Half a step is worse than none.
+            Err(e) if !done.is_empty() => {
+                journal.undo_last().context("the changes made before the failed one could not be undone")?;
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(done)
+}
+
 /// Writes a loose file (not inside an archive) into the overlay folder
 /// (`mods`, GTA IV: `update`) at the same path, so the game loads it instead
 /// of its own; recorded for undo. Returns the written file.
@@ -671,9 +720,33 @@ pub fn put_loose_grouped(
     description: &str,
     group: Option<&str>,
 ) -> Result<PathBuf> {
+    put_loose_in(game_dir, vpath, data, description, &Journal::new(&mods_dir_path(game_dir)).grouped(group))
+}
+
+/// Refuses paths [`put_loose`] would not write to; nothing is written.
+fn check_loose(game_dir: &Path, vpath: &str) -> Result<()> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{vpath}: for RDR2 only files inside the game's archives can be replaced (through lml/replace)");
     }
+    if vpath.to_ascii_lowercase().ends_with(".ttpf") && crate::gta6::install::is_gta6(game_dir) {
+        bail!("{vpath}: texture pools are not copied; replace single textures in them instead");
+    }
+    let folder = rage_mods::overlay::folder_name(game_dir);
+    let rel = vpath.trim_start_matches('/');
+    let rel = rel.strip_prefix(&format!("{folder}/")).unwrap_or(rel);
+    vfs::safe_relative_path(rel).with_context(|| format!("{vpath}: not a valid path"))?;
+    crate::journal::refuse_bookkeeping(rel)
+}
+
+/// Like [`put_loose`], recording in `journal` (the overlay folder's).
+pub(crate) fn put_loose_in(
+    game_dir: &Path,
+    vpath: &str,
+    data: &[u8],
+    description: &str,
+    journal: &Journal,
+) -> Result<PathBuf> {
+    check_loose(game_dir, vpath)?;
     let mods = mods_dir_or_create(game_dir)?;
     let folder = rage_mods::overlay::folder_name(game_dir);
     let rel = vpath.trim_start_matches('/');
@@ -689,14 +762,24 @@ pub fn put_loose_grouped(
         } else if vfs::find_case_insensitive(&mods, &rel).is_some_and(|p| p.is_file()) {
             bail!("{folder}/{rel} would replace the new file in the game: change that copy or remove it first");
         }
-        return Journal::new(&mods).grouped(group).write_file(true, &rel, data, description);
+        return journal.write_file(true, &rel, data, description);
     }
-    Journal::new(&mods).grouped(group).write_file(false, &rel, data, description)
+    journal.write_file(false, &rel, data, description)
 }
 
 /// Removes a loose file from the overlay folder (the game's own file is used
 /// again); recorded for undo.
 pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<()> {
+    remove_loose_grouped(game_dir, vpath, description, None)
+}
+
+/// Like [`remove_loose`], recording the journal entry under `group`.
+pub fn remove_loose_grouped(game_dir: &Path, vpath: &str, description: &str, group: Option<&str>) -> Result<()> {
+    remove_loose_in(game_dir, vpath, description, &Journal::new(&mods_dir_path(game_dir)).grouped(group))
+}
+
+/// Like [`remove_loose`], recording in `journal` (the overlay folder's).
+pub(crate) fn remove_loose_in(game_dir: &Path, vpath: &str, description: &str, journal: &Journal) -> Result<()> {
     let mods = rage_mods::mods_dir(game_dir).context("there is no overlay folder")?;
     let folder = rage_mods::overlay::folder_name(game_dir);
     let rel = vpath.trim_start_matches('/');
@@ -704,13 +787,17 @@ pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<(
     if vfs::find_case_insensitive(&mods, rel).is_none_or(|p| !p.is_file()) {
         bail!("{vpath} is not in the {folder} folder; game files themselves are never deleted");
     }
-    Journal::new(&mods).delete_file(rel, description)
+    journal.delete_file(rel, description)
 }
 
-/// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack).
+/// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack; GTA IV: an image archive or a
+/// package in its `update` folder).
 pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: Option<&str>) -> Result<PathBuf> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{archive}: new top-level archives are not loaded for RDR2");
+    }
+    if crate::gta6::install::is_gta6(game_dir) {
+        bail!("{archive}: GTA VI does not load archives of the format OpenRAGE writes");
     }
     let mods = mods_dir_or_create(game_dir)?;
     let safe = vfs::safe_relative_path(archive).with_context(|| format!("{archive}: not a valid path"))?;
@@ -721,7 +808,13 @@ pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: 
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    fs::write(&dest, rage_rpf::ArchiveWriter::new().build()?).with_context(|| format!("writing {}", dest.display()))?;
+    let gta4 = crate::batch::game_of(game_dir) == Game::Gta4;
+    let empty = match crate::new_archive::is_img(&dest) {
+        true if gta4 => rage_rpf::gta4_editor::build_img(&[])?,
+        false if gta4 => rage_rpf::gta4_rpf_editor::empty_rpf(),
+        _ => rage_rpf::ArchiveWriter::new().build()?,
+    };
+    fs::write(&dest, empty).with_context(|| format!("writing {}", dest.display()))?;
     Journal::new(&mods).grouped(group).record_created(archive, description)?;
     Ok(dest)
 }

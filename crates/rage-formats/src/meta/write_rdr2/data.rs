@@ -93,7 +93,7 @@ impl<'a> Data<'a> {
             .copied()
             .filter(|b| !self.separate.contains(&name) && self.blocks[*b].data.len() + size <= MAX_BLOCK);
         let block = open.unwrap_or_else(|| {
-            self.blocks.push(Block { name, data: Vec::new() });
+            self.blocks.push(Block { name, at: 0, data: Vec::new() });
             self.open.insert(name, self.blocks.len() - 1);
             self.blocks.len() - 1
         });
@@ -124,12 +124,12 @@ impl<'a> Data<'a> {
             let name = names::field(entry.name);
             if let Some(child) = fields.remove(name.as_str()) {
                 let field = Field { at: at.plus(entry.offset), infos: &info.entries[start..i], owner: info, depth };
-                self.entry(field, entry, child).map_err(|e| format!("{name}: {e}"))?;
+                self.entry(field, entry, child).map_err(|e| line::at(child, Some(&name), &e))?;
             }
             start = i + 1;
         }
-        match fields.keys().min() {
-            Some(n) => Err(format!("{} has no field {n}", names::field(hash))),
+        match fields.iter().min_by_key(|(n, _)| **n) {
+            Some((n, child)) => Err(line::at(*child, None, &format!("{} has no field {n}", names::field(hash)))),
             None => Ok(()),
         }
     }
@@ -238,7 +238,7 @@ impl<'a> Data<'a> {
             return Ok(());
         }
         let name = f.infos.last().map_or(ty::UBYTE, |i| i.kind);
-        self.blocks.push(Block { name: u32::from(name), data });
+        self.blocks.push(Block { name: u32::from(name), at: 0, data });
         self.fixes.push(Fix { from: f.at, to: Place { block: self.blocks.len() - 1, at: 0 } });
         Ok(())
     }
@@ -362,7 +362,10 @@ impl<'a> Data<'a> {
         items: Vec<Node<'n, 'i>>,
         mut f: impl FnMut(&mut Self, usize, Node<'n, 'i>) -> R<()>,
     ) -> R<()> {
-        items.into_iter().enumerate().try_for_each(|(i, n)| f(self, i, n).map_err(|e| format!("item {i}: {e}")))
+        items
+            .into_iter()
+            .enumerate()
+            .try_for_each(|(i, n)| f(self, i, n).map_err(|e| line::at(n, Some(&format!("item {i}")), &e)))
     }
 
     /// Room for the items of the array at `at`.
@@ -435,10 +438,15 @@ impl<'a> Data<'a> {
 }
 
 /// The types the original has in several blocks although two of them would
-/// fit into one.
+/// fit into one. In a map, those are always the plants of a batch of grass and
+/// the points of an occluder, so also where the original has none or only one.
 fn separate_types(meta: &Meta) -> HashSet<u32> {
     let fits = |pair: &[Block]| pair[0].name == pair[1].name && pair[0].data.len() + pair[1].data.len() <= MAX_BLOCK;
-    meta.blocks.windows(2).filter(|pair| fits(pair)).map(|pair| pair[0].name).collect()
+    let mut types: HashSet<u32> = meta.blocks.windows(2).filter(|pair| fits(pair)).map(|pair| pair[0].name).collect();
+    if meta.block(meta.root_block).is_some_and(|root| root.name == names::parse("CMapData")) {
+        types.extend([names::parse("rage__fwGrassInstanceListDef__InstanceData"), u32::from(ty::UBYTE)]);
+    }
+    types
 }
 
 fn not_described(name: &str) -> String {
@@ -455,10 +463,11 @@ fn fields_of<'a, 'i>(node: Node<'a, 'i>, hash: u32) -> R<HashMap<&'a str, Node<'
     for child in element_children(node) {
         let name = child.tag_name().name();
         if name == "error" {
-            return Err(format!("the XML holds an error from reading the original: {}", text(child)));
+            let message = format!("the XML holds an error from reading the original: {}", text(child));
+            return Err(line::at(child, None, &message));
         }
         if fields.insert(name, child).is_some() {
-            return Err(format!("{} has the field {name} twice", names::field(hash)));
+            return Err(line::at(child, None, &format!("{} has the field {name} twice", names::field(hash))));
         }
     }
     Ok(fields)

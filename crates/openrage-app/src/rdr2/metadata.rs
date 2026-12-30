@@ -42,6 +42,9 @@ pub fn file(game_dir: &Path, vpath: &str) -> Result<Vec<u8>> {
 /// The file `original` with the content `xml` says instead of its own.
 /// Reading the result gives that content again, or it is an error.
 pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    if let Some(form) = crate::gta4::TextForm::of_xml(xml) {
+        return Ok(form.from_text(xml, original)?.unwrap_or_else(|| original.to_vec()));
+    }
     if let Some(res) = parse_resource_file(original) {
         return resource_from_xml(original, &res, xml);
     }
@@ -147,6 +150,9 @@ fn lender(template: &Template) -> Result<Resource> {
 
 /// [`from_xml`] for an `RSC8` file with the resource `res`.
 fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
+    if rage_formats::clip::is_rdr2_animation(res.version) {
+        return clips_from_xml(original, res, xml);
+    }
     if !meta::is_meta(res.version) {
         bail!("the file is a resource, but not metadata (version {})", res.version);
     }
@@ -160,14 +166,32 @@ fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u
     Ok(file)
 }
 
+/// The clip dictionary `res` with the timing and frames of `xml`.
+fn clips_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
+    use rage_formats::ycd_write;
+    // The name is the file's, whatever the XML calls it.
+    let edit = ycd_write::Edit { name: None, ..ycd_write::parse_xml(xml)? };
+    let new = ycd_write::write_rdr2(res, &edit)?;
+    if new.system == res.system {
+        return Ok(original.to_vec());
+    }
+    let file = super::textures::with_pages(original, &new);
+    let read = parse_resource_file(&file).context("the written file is no resource")?;
+    rage_formats::clip::parse_ycd(&read).context("the written file does not read back")?;
+    if read.system != new.system {
+        bail!("the written file does not read back as written");
+    }
+    Ok(file)
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rage_core::hash::joaat;
 
     use super::*;
 
     /// A PSO file as RDR2 has them: a structure with a number `radius`.
-    fn file(radius: f32) -> Vec<u8> {
+    pub(crate) fn file(radius: f32) -> Vec<u8> {
         let be = |values: &[u32]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
         let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
         let root = joaat("CSomething");

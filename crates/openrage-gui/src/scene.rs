@@ -1465,12 +1465,7 @@ fn load_whole(
             if water.is_none() {
                 log::warn!("Where GTA V has sea is not known: it is drawn everywhere");
             }
-            models.extend(openrage_app::world::lakes::model(&lakes).map(|loaded| {
-                let materials = render::Materials::new(&loaded);
-                let look = std::sync::RwLock::new(loaded.default_look());
-                let name = openrage_app::world::lakes::NAME.to_owned();
-                (Arc::new(ModelPreview { loaded, look, materials, name }), vec![rage_formats::math::IDENTITY])
-            }));
+            models.extend(lakes_model(&lakes));
             let field = openrage_app::world::Field::new(world, files, game_dir, keys);
             let start = field.start();
             let more = more_of(&field);
@@ -1478,6 +1473,9 @@ fn load_whole(
         } else if game == Some(Game::Rdr2) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let field = rdr2_field(game_dir)?;
+            // The sea in the south-east; the other waters are objects of the map.
+            let waters = openrage_app::world::lakes::read(game_dir, None).unwrap_or_default();
+            models.extend(lakes_model(&openrage_app::world::lakes::parse(&waters)));
             let start = field.start();
             let more = more_of(&field);
             (Box::new(field), start, more)
@@ -1487,6 +1485,15 @@ fn load_whole(
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
     Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water })
+}
+
+/// The waters a game draws without models, as one of the map's.
+fn lakes_model(lakes: &[openrage_app::world::lakes::Lake]) -> Option<(Arc<ModelPreview>, Vec<Mat4>)> {
+    let loaded = openrage_app::world::lakes::model(lakes)?;
+    let materials = render::Materials::new(&loaded);
+    let look = std::sync::RwLock::new(loaded.default_look());
+    let name = openrage_app::world::lakes::NAME.to_owned();
+    Some((Arc::new(ModelPreview { loaded, look, materials, name }), vec![rage_formats::math::IDENTITY]))
 }
 
 /// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
@@ -1537,6 +1544,8 @@ struct More {
 enum Part {
     /// A part that is not always there, by its number, and where a flight to it starts.
     Extra(usize, [f32; 3]),
+    /// What the story changes all over the map, by the number of its switch.
+    Story(usize),
     /// A group of interiors, by its number.
     Interiors(usize),
 }
@@ -1544,9 +1553,10 @@ enum Part {
 /// The rows for what of this map is loaded only when switched on.
 fn more_of(field: &openrage_app::world::Field) -> Option<More> {
     let extras = field.extras().into_iter().map(|(n, name, at)| (name.to_owned(), Part::Extra(n, at)));
+    let story = field.story().map(|n| ("Story changes".to_owned(), Part::Story(n)));
     let label = |pack: String| if pack.is_empty() { "Base game".to_owned() } else { pack };
     let interiors = field.interiors().into_iter().map(|(n, pack)| (label(pack), Part::Interiors(n)));
-    Some(More { switches: field.switches(), rows: extras.chain(interiors).collect(), home: field.start() })
+    Some(More { switches: field.switches(), rows: extras.chain(story).chain(interiors).collect(), home: field.start() })
 }
 
 /// GTA VI's whole map from afar.
@@ -1835,12 +1845,13 @@ fn show_more(win: &SceneWindow, more: Option<&More>) {
     let rows = more.map(|m| m.rows.as_slice()).unwrap_or_default();
     let first = rows.iter().position(|(_, part)| matches!(part, Part::Interiors(_)));
     let head = |row: usize| if first == Some(row) { "Interiors" } else { "" };
-    let row = |(n, (name, _)): (usize, &(String, Part))| crate::ViewExtra {
+    let row = |(n, (name, part)): (usize, &(String, Part))| crate::ViewExtra {
         name: name.into(),
         on: false,
         head: head(n).into(),
         all: false,
         grouped: first.is_some_and(|first| n >= first),
+        away: matches!(part, Part::Extra(..)),
     };
     let rows: Vec<crate::ViewExtra> = rows.iter().enumerate().map(row).collect();
     win.set_view_has_more(more.is_some());
@@ -1874,6 +1885,10 @@ fn switch_part(more: &More, row: usize, on: bool) -> Option<[f32; 3]> {
     match more.rows.get(row)?.1 {
         Part::Interiors(group) => {
             more.switches.show_interiors(group, on);
+            None
+        }
+        Part::Story(number) => {
+            more.switches.show_extra(number, on);
             None
         }
         // A part away from the map: there when it is switched on, back when it is switched off.

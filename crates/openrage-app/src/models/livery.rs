@@ -1,13 +1,14 @@
 //! What GTA V vehicles take from elsewhere: textures of the dictionaries
 //! they inherit from (`txdRelationships`) and, where their own livery layer
 //! is empty, the first livery of their mod parts (`…_livery1`); and which
-//! liveries a vehicle can show ([`find`]).
+//! liveries a vehicle can show ([`find`]). GTA IV's vehicles have signs of
+//! the same kind ([`put_first_sign`]).
 
 use std::path::Path;
 use std::sync::Arc;
 
 use rage_crypto::GtaVKeys;
-use rage_formats::drawable::{Drawable, param};
+use rage_formats::drawable::Drawable;
 use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
@@ -109,15 +110,35 @@ pub(super) fn put_first_livery(drawables: &mut [(String, Drawable)], external: &
 /// livery mod parts (`…_livery1`, `…_livery2`, …) or, where its livery is a
 /// sign of its own, the numbered signs next to it (`ambulance_sign_1`,
 /// `ambulance_sign_2`, …).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Liveries {
     /// Texture names, in the game's order.
     pub names: Vec<String>,
     /// The one shown, an index into `names`.
     pub current: usize,
+    /// GTA VI: what each of them puts on the vehicle.
+    pub(crate) stickers: Option<Arc<crate::gta6::vehicles::stickers::Wardrobe>>,
+    /// GTA VI: the row of the model's palettes each of them is (see [`crate::gta6::tints`]).
+    pub(crate) rows: Vec<usize>,
+    /// RDR2: the paint and livery each of them is.
+    pub(crate) coats: Option<Arc<crate::palette::Coats>>,
 }
 
 impl Liveries {
+    /// The colours a model with palettes (GTA V, GTA VI) can be in; none when there is only one.
+    pub(crate) fn of_palettes(drawables: &[(String, Drawable)]) -> Self {
+        let rows = crate::gta6::tints::rows(drawables);
+        if rows.len() < 2 {
+            return Self::default();
+        }
+        Self { names: rows.iter().map(|row| format!("Colour {}", row + 1)).collect(), rows, ..Self::default() }
+    }
+
+    /// The coats a vehicle of RDR2 can have on.
+    pub(crate) fn of_coats(coats: crate::palette::Coats) -> Self {
+        Self { names: coats.names(), coats: Some(Arc::new(coats)), ..Self::default() }
+    }
+
     /// Whether there is anything to choose: two liveries or more.
     pub fn has_choice(&self) -> bool {
         self.names.len() > 1
@@ -135,6 +156,18 @@ fn sign_number(name: &str) -> Option<(&str, u32)> {
     let digits = &name[at..];
     let number = digits.parse().ok().filter(|_| digits.bytes().all(|b| b.is_ascii_digit()))?;
     Some((&name[..at], number))
+}
+
+/// GTA IV: puts the first of a vehicle's numbered signs (`yankee_sign_1`) on
+/// all its sign layers. The game picks one of them for the whole vehicle,
+/// whichever its shaders name (the Yankee's name the first and the fourth).
+pub(super) fn put_first_sign(drawables: &mut [(String, Drawable)]) {
+    let signs: Vec<String> =
+        drawables.iter().flat_map(|(_, d)| &d.shaders).filter_map(|s| s.overlay_texture()).map(str::to_owned).collect();
+    let Some(first) = signs.iter().find(|n| sign_number(n).is_some_and(|(_, number)| number == 1)) else { return };
+    let of_vehicle = |n: &str| sign_number(n).map(|(prefix, _)| prefix.to_ascii_lowercase());
+    let others: Vec<String> = signs.iter().filter(|n| of_vehicle(n) == of_vehicle(first)).cloned().collect();
+    set_livery(drawables, &others, first);
 }
 
 /// The liveries the shown livery layers can switch between (see
@@ -157,7 +190,7 @@ pub(super) fn find(drawables: &[(String, Drawable)], external: &[(String, Textur
 fn part_liveries(drawables: &[(String, Drawable)], shown: &[&str]) -> Option<Liveries> {
     let names: Vec<String> = livery_parts(drawables).into_iter().map(|(_, texture, _)| texture).collect();
     let current = names.iter().position(|p| shown.iter().any(|s| s.eq_ignore_ascii_case(p)))?;
-    Some(Liveries { names, current })
+    Some(Liveries { names, current, ..Liveries::default() })
 }
 
 /// The numbered signs in `dicts` next to `sign` (`ambulance_sign_1`), in
@@ -176,7 +209,7 @@ fn sign_liveries(sign: &str, dicts: &[&TextureDictionary]) -> Option<Liveries> {
     found.sort_by_key(|(number, _)| *number);
     let names: Vec<String> = found.into_iter().map(|(_, name)| name).collect();
     let current = names.iter().position(|n| n == sign)?;
-    Some(Liveries { names, current })
+    Some(Liveries { names, current, ..Liveries::default() })
 }
 
 /// Binds `texture` to the livery layers that name one of `empty`.
@@ -184,9 +217,10 @@ pub(super) fn set_livery(drawables: &mut [(String, Drawable)], empty: &[String],
     let is_empty = |n: &str| empty.iter().any(|e| e.eq_ignore_ascii_case(n));
     let bodies = drawables.iter_mut().filter(|(n, _)| !takes_no_livery(n));
     for s in bodies.flat_map(|(_, d)| &mut d.shaders) {
+        let layers = s.overlay_params();
         let mut changed = false;
         for (h, name) in &mut s.samplers {
-            if (*h == param::DIFFUSE_TEX2 || *h == param::DIFFUSE_SAMPLER2) && is_empty(name) {
+            if layers.contains(h) && is_empty(name) {
                 *name = texture.to_owned();
                 changed = true;
             }
@@ -199,7 +233,7 @@ pub(super) fn set_livery(drawables: &mut [(String, Drawable)], empty: &[String],
 
 #[cfg(test)]
 mod tests {
-    use rage_formats::drawable::Shader;
+    use rage_formats::drawable::{Shader, param};
 
     use super::*;
 
@@ -310,6 +344,36 @@ mod tests {
         assert_eq!(liveries.current, 0);
         // The textures of every part are kept for later.
         assert!(external.iter().any(|(n, d)| n == "polgreenwood_livery2.ytd" && holds(d, "polgreenwood_livery2")));
+    }
+
+    /// A shader of GTA IV's paint with a sign over it.
+    fn gta4_paint(sign: &str) -> Shader {
+        Shader {
+            name_hash: rage_core::hash::joaat("gta_vehicle_paint3"),
+            samplers: vec![(param::TEXTURE_SAMPLER, "yankee_signs".into()), (param::TEXTURE_SAMPLER2, sign.into())],
+            textures: vec!["yankee_signs".into(), sign.into()],
+            ..Shader::default()
+        }
+    }
+
+    #[test]
+    fn a_gta4_vehicle_shows_its_first_sign_on_every_layer() {
+        let shaders = ["yankee_sign_4", "yankee_sign_1", "yankee_badges"].map(gta4_paint).to_vec();
+        let mut drawables = vec![("yankee".to_owned(), Drawable { shaders, ..Drawable::default() })];
+        put_first_sign(&mut drawables);
+        let shown = |d: &[(String, Drawable)]| -> Vec<String> {
+            d[0].1.shaders.iter().filter_map(|s| s.overlay_texture()).map(str::to_owned).collect()
+        };
+        assert_eq!(shown(&drawables), ["yankee_sign_1", "yankee_sign_1", "yankee_badges"]);
+
+        let signs = ["yankee_sign_4", "yankee_sign_2", "yankee_sign_1", "yankee_signs", "yankee_sign_3"];
+        let mut model = crate::models::LoadedModel::from_drawables(drawables);
+        model.add_dictionaries([("yankee.wtd".to_owned(), dictionary(&signs))]);
+        model.liveries = find(&model.drawables, &model.external);
+        assert_eq!(model.liveries.names, ["yankee_sign_1", "yankee_sign_2", "yankee_sign_3", "yankee_sign_4"]);
+        assert!(model.choose_livery(3));
+        assert_eq!(shown(&model.drawables), ["yankee_sign_4", "yankee_sign_4", "yankee_badges"]);
+        assert_eq!(model.drawables[0].1.shaders[0].base_texture(), Some("yankee_signs"));
     }
 
     #[test]

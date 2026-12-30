@@ -9,6 +9,8 @@ fn parameter_hashes() {
         ("DiffuseSampler", param::DIFFUSE_SAMPLER),
         ("DiffuseTex2", param::DIFFUSE_TEX2),
         ("DiffuseSampler2", param::DIFFUSE_SAMPLER2),
+        ("TextureSampler", param::TEXTURE_SAMPLER),
+        ("TextureSampler2", param::TEXTURE_SAMPLER2),
         ("DirtTex", param::DIRT_TEX),
         ("SpecularTex", param::SPECULAR_TEX),
         ("BumpTex", param::BUMP_TEX),
@@ -47,9 +49,12 @@ fn base_texture_by_parameter() {
     let part = Shader { name_hash: rage_core::hash::joaat("vehicle_mesh"), ..part };
     assert_eq!(part.base_texture(), Some("pcj_detail"));
     // The camouflage of worn paint is its colour, not the worn mask.
-    let camo = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "tank_camo")]);
-    let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
-    assert_eq!(camo.base_texture(), Some("tank_camo"));
+    for [worn, camouflage] in [[param::DIFFUSE_SAMPLER, param::CAMOUFLAGE], [param::DIFFUSE_TEX, param::CAMOUFLAGE_TEX]]
+    {
+        let camo = s(&[(worn, "vehicle_generic_worn_diff"), (camouflage, "tank_camo")]);
+        let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
+        assert_eq!(camo.base_texture(), Some("tank_camo"));
+    }
     // Other paint: panel lines there, the placeholder in DiffuseSampler, no colour texture.
     let panels = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_smallspecmap"), (param::CAMOUFLAGE, "volatol_panels")]);
     let panels = Shader { name_hash: rage_core::hash::joaat("vehicle_paint8"), ..panels };
@@ -62,6 +67,11 @@ fn base_texture_by_parameter() {
     let blank = s(&[(param::DIFFUSE_SAMPLER, "blank")]);
     let blank = Shader { name_hash: rage_core::hash::joaat("vehicle_paint1"), ..blank };
     assert_eq!(blank.base_texture(), None);
+    // GTA IV's paint names its sign otherwise; other shaders have other things there.
+    let sign = s(&[(param::TEXTURE_SAMPLER, "mule_signs"), (param::TEXTURE_SAMPLER2, "mule_sign_1")]);
+    assert_eq!(sign.overlay_texture(), None);
+    let sign = Shader { name_hash: rage_core::hash::joaat("gta_vehicle_paint3"), ..sign };
+    assert_eq!((sign.base_texture(), sign.overlay_texture()), (Some("mule_signs"), Some("mule_sign_1")));
     // Without DiffuseTex, a texture bound only to DiffuseTex2 is skipped.
     let livery_only = s(&[(param::DIFFUSE_TEX2, "airbus_sign_1"), (0, "airbus_body")]);
     assert_eq!(livery_only.base_texture(), Some("airbus_body"));

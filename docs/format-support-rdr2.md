@@ -1,5 +1,7 @@
 # Red Dead Redemption 2: what works per format
 
+Every file type of all games in one table: [formats.md](formats.md).
+
 State of the code, read from it; counts come from running the checks over a
 full PC installation. "Works" below means: written, read back, compared. Some
 of it has also been loaded in the running game, but only on a RedM test server,
@@ -11,31 +13,53 @@ Lenny's Mod Loader in single player yet.**
 - **Import**: content of a common file type (DDS, XML, OBJ, WAV …) taken in.
 - **Create**: a new file of this format without one to start from.
 
-Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone, except
-new collisions: those are written to a file (`--out`) to put there yourself.
+Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone.
+The mod loader finds a file by its path, or by the path of the archive around it.
+Of the sounds (`.awc`), particles (`.ypt`) and most animation scenes (`.yas`, all but
+387 of 12,894) this path is not known: their changes only go into the game's own files
+(Settings, or `openrage write-target game`), whose originals are kept.
 Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
+Files and folders can be copied and pasted in the file list (GUI), also out of
+and into nested archives. Cut works for what the game's archive does not have
+itself, and inside nested archives: the mod loader cannot hide a file of the
+game. The same goes for renaming and deleting folders. An empty folder can only be
+made beside the game's own files, not in a nested archive, whose folders are only
+parts of the files' names. Files whose name is not known (`hash/…`) are only pasted into folders on
+disk.
+
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
-| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI) | – | no |
-| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | library only (`ytd_rdr2::create`) |
-| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
-| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
+| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | an empty one inside an archive (GUI); whether the mod loader hands a new one to the game is not tested |
+| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove, rename (GUI; CLI `textures --set`, `--set-all`, `--remove`, `--rename`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | empty: GUI, CLI `new-ytd`; from a folder of pictures: CLI |
+| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
+| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
-| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF and XML | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (CLI `replace-model … model.ydr.xml --out`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF and XML | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, and XML of a `.yft`'s main drawable | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (CLI `replace-model … model.yft.xml --out`) |
-| Textures inside models | shown on the model; exported as DDS with the XML | no | no | no |
-| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML: clips, timing and frames, CLI `xml`; `ycd-write` reads it back | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
-| Facial expressions `.yed` | used for peds | no | no | no |
-| Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
-| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: GUI, CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values, names, behaviours and copies of rules and effects, on loose files (GUI, also as text; CLI `ypt apply`) | as whole file | no |
+| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | text (GUI Import text…, CLI) | library only (`ldb_write::write`) |
+| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
+| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
+| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set`; a changed value leaves the others as they are; refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
+| Expressions `.yed` | yes, as XML: GUI, CLI (`text`, `xml`); six files with steps whose size is unknown are refused | yes: constants, springs, weights (GUI Edit as XML, CLI `xml --set`); steps and tracks stay | XML (GUI Import XML…, CLI) | no |
+| Animation dictionaries `.yad` | yes, the same XML as `.ycd` | new frames: GUI (Edit as XML), CLI `xml --set`; a changed value leaves the others as they are; refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored | XML (GUI Import XML…, CLI) | no |
+| Frame filters `.yfd`, pose matchers `.ypmd` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`; tracks and samples added and removed; points of a pose stay, as their hash is not known | XML (GUI Import XML…, CLI) | no |
+| Move networks `.mrf` | yes, as XML: GUI, CLI (`text`, `xml`); nine files (five names) that are not fully understood are refused | yes: weights, rates, durations, conditions, names of clips (GUI Edit as XML, CLI `xml --set`); nodes and links stay | XML (GUI Import XML…, CLI) | no |
+| Parametrised motions `.ypm` | as files only: a graph of calculation nodes of ten types, whose fields are not understood | no | the whole file | no |
+| Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
+| Navigation meshes `.ynv` | yes, as XML: GUI, CLI (`text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
+| Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`); only in the game's own files, [see below](#audio) | WAV (GUI, CLI) | no |
+| Particles `.ypt` | effects, rules and keyframes: GUI, CLI `particles`, `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and copies of effects (GUI, also inside archives, there only in the game's own files); also names and behaviours, on loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
-| Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
+| Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
+| Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: GUI, CLI `xml` | yes: GUI (Edit as XML), CLI `xml --set` | XML (GUI Import XML…, CLI) | no |
+| Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`, points added and removed too | XML (GUI Import XML…, CLI) | no |
+| Text `.xml`, `.meta`, `.txt`, shader presets `.sps` | yes: GUI, CLI (`extract`) | yes: GUI | the whole file (GUI, CLI `put`) | – |
+| Files of which only the hash of the name is known | listed as `hash/XXXXXXXX` with the extension their contents give them, and handled like other files of that type; those of no known type as files only | as their type; not in `lml/replace` if the file lies directly in one of the game's archives, as the loader needs its path | as their type | – |
+| Scripts `.ysc` and the rest | as files only | no | no | no |
 
 ## Tried in the game
 
@@ -77,6 +101,20 @@ Check it on your own game (in memory only, nothing is written):
 openrage rpf8 "<game folder>" --models --rebuild
 ```
 
+## Colours of models
+
+Many textures hold shades and masks instead of colours; the viewer computes what the game does with them.
+
+| What | From the game's files | Chosen by OpenRAGE |
+| --- | --- | --- |
+| Vehicles | paint and worn rows of each slot, liveries and their rows (`carvariations.ymt`); all variations can be chosen, the first is shown | vehicles without an entry look like the one named most alike; no dirt |
+| Props, houses, plants (`…_pal`) | the vertex says the place in the palette's row, whose colour the texture is multiplied with | the first row; the map's own row for an object is not used |
+| Second layers (`…_2lyr`) | how much each vertex shows, how soft the edge is | the control texture counts as half grey |
+| People and animals | palette and rows of each part (outfits) | a part opened on its own looks as most outfits wear it |
+| Weapons | the palette of the wood | its first row; bare metal is shown as steel |
+
+A texture that several dictionaries hold is taken from the newest patch or update.
+
 ## Texture dictionaries
 
 Details of the layout are in the module documentation of
@@ -106,7 +144,7 @@ of uncompressed textures, and some arrays.
 
 ## Metadata
 
-In the GUI: open the file, then Edit as text. On the command line:
+In the GUI: Edit as XML in the file's menu, then Edit as text in the window that opens. On the command line:
 `openrage xml <path> --out file.xml`, edit the file, then
 `openrage xml <path> --set file.xml`. Fields and types come from the original
 file; XML that does not fit them is refused, and so are files OpenRAGE can read
@@ -154,15 +192,30 @@ unchanged and with strings changed, added and removed, and read back as written.
 
 ## Models
 
-`openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ into a
-drawable of the game, in `lml/replace`; with `--out new.ydr` it writes a file instead.
+`openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ or glTF file into a
+drawable of the game, in `lml/replace` (in the window: **Import glTF…** or **Import OBJ…** in the
+context menu); with `--out new.ydr` it writes a file instead.
 `--lod` adds up to three further detail levels. The layout is in the module documentation
 of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 
-- The drawable keeps its shaders, textures, skeleton and collision. OBJ materials go to
-  its shaders in order (`--shader`: all to one); textures the OBJ names are not used.
-- The new vertices of a skinned drawable take the bones and weights of the original's
-  nearest vertex.
+- The drawable keeps its shaders, textures, skeleton and collision. Materials named
+  after a shader (`name#2`, as an export writes them) go to it, others in order (`--shader`:
+  all to one); the file's pictures are not used.
+- The vertices of a skinned drawable keep the weights of a glTF whose joints are named like
+  the bones; others take the bones and weights of the original's nearest vertex. A mesh
+  whose weights are those of the export keeps the original's, also where a glTF cannot say
+  them (more than four per vertex, bones only the part has, as in hair). If they were
+  changed, the whole mesh gets the file's four per vertex.
+- A ped's part (`uppertorso_mr1_018.ydd`) is exported on the skeleton of the people it fits, which
+  its name says. A file can also bind vertices to bones the part did not use before, up to 255 for
+  one model: a whole character in place of a shirt, say (the ped's other parts are still worn over
+  it). Cloth the game simulates (coat tails, skirts, ponchos) follows the nearest body bones in the
+  viewer and in exports, as the simulation itself is not played; it keeps the original's values as
+  long as the file's weights are those of the export. None of this was tried in the game.
+- A glTF of a model coloured from a palette has a material for every colour. They go back
+  to their shader, and the vertices to the palette rows of the original's nearest ones.
+- What the file does not say (second texture coordinates, tangents, masks) comes from the
+  original's vertex at the same place, if there is one.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the
   game's archive, so running it again does not add to an earlier result.
 
@@ -177,9 +230,16 @@ bone (`boneTag` 0) the game places it at `hash_30ECA388`, relative to the object
 about such a light. With a bone the two positions of the game's own lights often differ;
 which one the game reads then is not known.
 
+### Materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn. The models keep no preset. The
+four copies a shader has of its parameters are all changed.
+
 ## Collisions
 
-`openrage replace-model <path>.ybn model.obj --out new.ybn` replaces the whole collision
+`openrage replace-model <path>.ybn model.obj --mods` (or `--out new.ybn`) replaces the whole collision
 with one triangle mesh. An OBJ material named by a number (`12`) gives its triangles that
 collision material, others get the original's first. A file without a triangle mesh needs
 another one to take the structure from (`--donor`). Faces are solid from one side only:
@@ -251,6 +311,15 @@ block, 8 bytes each. Many of the game's files have no room for more pages than t
 a model that grew to two pages stopped the game. So every writer leaves that room and fills
 a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
+## Audio
+
+Nearly all sounds are Vorbis, which OpenRAGE cannot encode. A replaced sound is stored in a form some of the game's
+own sounds have: 16-bit PCM, or IMA ADPCM in the containers whose chunks are packed sound by sound. It takes more room
+than before. Its loop point (if it still lies in the sound) and headroom stay, as do chunks OpenRAGE does not know.
+Whether the game plays such a sound in a container that otherwise holds Vorbis was not tried. Most containers have no
+known name, without which Lenny's Mod Loader does not find a replacement: `audio --replace … --save FILE` writes the
+new container to a file.
+
 ## Shader databases
 
 The game keeps its compiled shaders in `shaders_x64.rpf/shaders/fxdb/` (`.fxdb`). Extract one
@@ -261,6 +330,6 @@ SPIR-V from the Vulkan ones. Disassembling it is left to the usual tools (`D3DDi
 
 ## What is missing, by value for modding
 
-1. Audio `.awc`.
-2. Textures inside models, then the cloth and the child meshes of `.yft`.
+1. Streamed audio `.awc`.
+2. The cloth and the child meshes of `.yft`.
 3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

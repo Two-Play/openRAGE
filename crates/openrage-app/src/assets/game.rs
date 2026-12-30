@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
 use rage_crypto::GtaVKeys;
@@ -34,6 +35,17 @@ pub trait Source: Sync {
     /// The asset's model, with its textures.
     fn load(&self, game_dir: &Path, keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel>;
 
+    /// [`Self::load`] for a preview picture, one of many made one after the other.
+    fn load_for_picture(&self, game_dir: &Path, keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
+        self.load(game_dir, keys, asset)
+    }
+
+    /// Finishes what the pictures depend on (indexes of the game's files) before the first one is made; ends early
+    /// once `stop` is set.
+    fn prepare(&self, _game_dir: &Path, _stop: &AtomicBool) -> Result<()> {
+        Ok(())
+    }
+
     /// The DLC pack or episode a file belongs to, `None` for the base game.
     fn dlc<'a>(&self, path: &'a str) -> Option<&'a str>;
 
@@ -61,7 +73,7 @@ pub trait Source: Sync {
 pub const GTA5: Game = Game::Gta5(Gta5Edition::Legacy);
 
 /// Every game with catalogues, in the order the page names them.
-pub const GAMES: [Game; 3] = [GTA5, Game::Gta4, Game::Gta6];
+pub const GAMES: [Game; 4] = [GTA5, Game::Gta4, Game::Gta6, Game::Rdr2];
 
 /// The module that knows the game, `None` for a game without catalogues.
 pub fn source(game: Game) -> Option<&'static dyn Source> {
@@ -69,13 +81,13 @@ pub fn source(game: Game) -> Option<&'static dyn Source> {
         Game::Gta5(_) => Some(&super::gta5::Gta5),
         Game::Gta4 => Some(&super::gta4::Gta4),
         Game::Gta6 => Some(&super::gta6::Gta6),
-        Game::Rdr2 => None,
+        Game::Rdr2 => Some(&super::rdr2::Rdr2),
     }
 }
 
 /// The game with catalogues installed in `dir`: GTA IV, GTA V when the
 /// folder holds no other game's program (a folder that holds several is none),
-/// or GTA VI when it is the only game. GTA V comes as [`GTA5`] whatever its
+/// or GTA VI or RDR2 when it is the only game. GTA V comes as [`GTA5`] whatever its
 /// edition.
 pub fn game_of(dir: &Path) -> Option<Game> {
     let found = Game::detect(dir);
@@ -86,8 +98,8 @@ pub fn game_of(dir: &Path) -> Option<Game> {
         Some(Game::Gta4)
     } else if !held.is_empty() && held.iter().all(|g| matches!(g, Game::Gta5(_))) {
         Some(GTA5)
-    } else if held == [Game::Gta6] {
-        Some(Game::Gta6)
+    } else if let [game @ (Game::Gta6 | Game::Rdr2)] = held.as_slice() {
+        Some(*game)
     } else {
         None
     }

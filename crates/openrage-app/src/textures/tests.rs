@@ -69,10 +69,13 @@ fn the_error_for_a_file_outside_archives_names_it() {
 }
 
 #[test]
-fn a_loose_file_that_is_no_rdr2_resource_cannot_be_edited() {
-    let missing = PathBuf::from("this-file-does-not-exist.ytd");
-    let err = edit_node(Node::PlainFile(missing), "lml/x.ytd", &[]).unwrap_err();
-    assert_eq!(err.to_string(), "lml/x.ytd is not a file inside an archive");
+fn a_loose_file_that_is_no_resource_cannot_be_edited() {
+    let folder = Folder::new("no-resource");
+    let file = folder.0.join("x.ytd");
+    let edit = || edit_node(Node::PlainFile(file.clone()), "lml/x.ytd", &[]).unwrap_err().to_string();
+    assert!(edit().starts_with("reading "));
+    std::fs::write(&file, "not a resource").unwrap();
+    assert!(edit().contains("lml/x.ytd"), "{}", edit());
 }
 
 #[test]
@@ -248,7 +251,7 @@ fn a_folder_of_pictures_becomes_a_dictionary_that_reads_back() {
     std::fs::create_dir_all(dir.join("more")).unwrap();
     std::fs::copy(picture_file("deep.png", 8, 8), dir.join("more/deep.png")).unwrap();
 
-    let made = new_rdr2_dictionary(&dir, &ImportOptions::default()).unwrap();
+    let made = dictionary_from_folder(rage_formats::ytd::Layout::Rdr2, &dir, &ImportOptions::default()).unwrap();
     let names: Vec<&str> = made.textures.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["flat", "rock_ab", "rock_nm"]);
     // Colour by default, data for a normal map by its name; a DDS file as it is.
@@ -275,16 +278,134 @@ fn a_folder_of_pictures_becomes_a_dictionary_that_reads_back() {
 fn a_folder_without_pictures_or_with_a_name_twice_makes_no_dictionary() {
     let empty = scratch_folder("new-dictionary-empty");
     std::fs::write(empty.join("readme.txt"), b"x").unwrap();
-    let err = new_rdr2_dictionary(&empty, &ImportOptions::default()).err().unwrap();
+    let err = dictionary_from_folder(rage_formats::ytd::Layout::Rdr2, &empty, &ImportOptions::default()).err().unwrap();
     assert!(err.to_string().contains("holds no pictures"), "{err}");
 
     let twice = scratch_folder("new-dictionary-twice");
     std::fs::copy(picture_file("same.png", 8, 8), twice.join("same.png")).unwrap();
     std::fs::write(twice.join("SAME.dds"), rage_formats::dds::to_dds(&texture("same", 8, 8, 1, Format::BC1_UNORM)))
         .unwrap();
-    let err = new_rdr2_dictionary(&twice, &ImportOptions::default()).err().unwrap();
+    let err = dictionary_from_folder(rage_formats::ytd::Layout::Rdr2, &twice, &ImportOptions::default()).err().unwrap();
     assert!(err.to_string().contains("already made from another file"), "{err}");
 
-    let err = new_rdr2_dictionary(&twice.join("missing"), &ImportOptions::default()).err().unwrap();
+    let err =
+        dictionary_from_folder(rage_formats::ytd::Layout::Rdr2, &twice.join("missing"), &ImportOptions::default())
+            .err()
+            .unwrap();
     assert!(err.to_string().starts_with("reading "), "{err}");
+}
+
+/// A folder that is gone again after the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("openrage-textures-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const LAYOUTS: [(rage_formats::ytd::Layout, &str); 4] = [
+    (rage_formats::ytd::Layout::Gta4, "x.wtd"),
+    (rage_formats::ytd::Layout::Legacy, "x.ytd"),
+    (rage_formats::ytd::Layout::Enhanced, "x.ytd"),
+    (rage_formats::ytd::Layout::Rdr2, "x.ytd"),
+];
+
+#[test]
+fn a_file_on_disk_is_changed_the_same_way_for_every_game() {
+    for (layout, name) in LAYOUTS {
+        let dir = Folder::new(&format!("disk-{layout:?}"));
+        let path = dir.0.join(name);
+        loose::write_new(&path, &new_dictionary(layout, &[]).unwrap()).unwrap();
+        assert!(loose::write_new(&path, b"other").is_err(), "never over another file");
+        assert!(loose::is_resource(&path));
+        let first = std::fs::read(&path).unwrap();
+        assert!(loose_dictionary(&path).unwrap().textures.is_empty());
+
+        let set = |n: &str| Edit::Set(texture(n, 8, 8, 1, Format::BC1_UNORM));
+        let r = loose::edit_on_disk(&path, &[set("one"), set("two")]).unwrap();
+        assert_eq!((r.added, r.replaced, r.removed), (2, 0, 0), "{layout:?}");
+        let edits = [Edit::Rename { from: "one".into(), to: "three".into() }, Edit::Remove("two".into())];
+        loose::edit_on_disk(&path, &edits).unwrap();
+        let dict = loose_dictionary(&path).unwrap();
+        assert_eq!(dict.layout, layout);
+        assert_eq!(dict.textures.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["three"]);
+        // The file as it was before the first change, not before the last.
+        assert_eq!(std::fs::read(loose::backup_of(&path)).unwrap(), first);
+        // An edit that fails leaves the file alone.
+        let before = std::fs::read(&path).unwrap();
+        assert!(loose::edit_on_disk(&path, &[Edit::Remove("nothing".into())]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn an_exported_folder_goes_back_into_its_dictionary() {
+    // Names with a dot in them share what is before it; some have characters no file name can have.
+    let names = ["a.1", "a.2", "dir/tex", "50%", "Plain"];
+    for (layout, name) in LAYOUTS {
+        let dir = Folder::new(&format!("folder-{layout:?}"));
+        let textures: Vec<Texture> = names
+            .iter()
+            .zip(1u8..)
+            .map(|(n, fill)| {
+                let t = texture(n, 8, 8, 1, Format::BC1_UNORM);
+                Texture { data: vec![fill; t.data.len()], ..t }
+            })
+            .collect();
+        let file = new_dictionary(layout, &textures).unwrap();
+        let dict = loose::read(&file, name).unwrap();
+        assert_eq!(dict.textures.len(), names.len(), "{:?}", dict.errors);
+        for t in &dict.textures {
+            std::fs::write(dir.0.join(export_name(&t.name, "dds")), rage_formats::dds::to_dds(t)).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), names.len(), "each its own file");
+        let paths = [dir.0.clone()];
+        let made = edits_from_files(Some(&dict), &paths, &ImportOptions::default(), false).unwrap();
+        assert_eq!((made.replaced.len(), made.added.len()), (names.len(), 0), "{:?}", made.added);
+        let result = loose::edited(file, name, &made.edits).unwrap();
+        assert!(result.in_place, "{layout:?}");
+        let after = loose::read(&result.file, name).unwrap();
+        for t in &textures {
+            let same = after.textures.iter().find(|a| a.name.eq_ignore_ascii_case(&t.name)).unwrap();
+            assert_eq!(same.data, t.data, "{}", t.name);
+        }
+    }
+}
+
+#[test]
+fn pictures_without_a_texture_of_their_name_are_added() {
+    let dir = Folder::new("several");
+    let dds = |n: &str| rage_formats::dds::to_dds(&texture(n, 8, 8, 1, Format::BC1_UNORM));
+    std::fs::write(dir.0.join("ONE.dds"), dds("one")).unwrap();
+    std::fs::write(dir.0.join("new%2fname.dds"), dds("new")).unwrap();
+    std::fs::write(dir.0.join("readme.txt"), b"no picture").unwrap();
+    let old = new_dictionary(rage_formats::ytd::Layout::Legacy, &[texture("one", 8, 8, 1, Format::BC1_UNORM)]).unwrap();
+    let dict = loose::read(&old, "x.ytd").unwrap();
+    let paths = [dir.0.clone()];
+    let made = edits_from_files(Some(&dict), &paths, &ImportOptions::default(), false).unwrap();
+    assert_eq!((made.replaced, made.added), (vec!["one".to_owned()], vec!["new/name".to_owned()]));
+
+    let twice = [dir.0.clone(), dir.0.join("ONE.dds")];
+    let err = edits_from_files(Some(&dict), &twice, &ImportOptions::default(), false).unwrap_err();
+    assert!(err.to_string().ends_with("are both for the texture one"), "{err}");
+    let empty = Folder::new("several-empty");
+    assert!(edits_from_files(Some(&dict), std::slice::from_ref(&empty.0), &ImportOptions::default(), false).is_err());
+}
+
+#[test]
+fn what_is_no_dictionary_says_so() {
+    for data in [&b""[..], b"RSC7", b"RSC\x05", b"something else entirely"] {
+        assert!(loose::read(data, "x.ytd").is_err());
+        assert!(loose::edited(data.to_vec(), "x.ytd", &[]).is_err());
+    }
 }

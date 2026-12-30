@@ -2,6 +2,7 @@
 
 use crate::*;
 use openrage_app::gta4::TextForm;
+use openrage_app::textfile::TextFile;
 
 /// Reads a file as the game sees it (mods included).
 pub(crate) fn read_file(ui: &AppWindow, vpath: &str) -> anyhow::Result<Vec<u8>> {
@@ -53,11 +54,40 @@ pub(crate) fn read_rdr2_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
     openrage_app::rdr2::metadata::file(&game_dir, vpath)
 }
 
+/// A file of GTA VI as Extract saves it, a resource with what says how to read it.
+pub(crate) fn read_gta6_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
+    let game_dir = with_app(|a| a.game_dir.clone()).ok_or_else(|| anyhow::anyhow!("no game folder"))?;
+    openrage_app::gta6::install::read_file(&game_dir, vpath)
+}
+
+/// Whether the open game's binary metadata can be written from XML, and whether it is Red Dead Redemption 2.
+pub(crate) fn metadata_game() -> Option<bool> {
+    match current_game(&["rdr2", "gta5"])? {
+        Game::Rdr2 => Some(true),
+        Game::Gta5(_) => Some(false),
+        Game::Gta4 | Game::Gta6 => None,
+    }
+}
+
+/// Reads a metadata file as it is outside an archive, to put edited XML back into.
+pub(crate) fn read_metadata(vpath: &str) -> anyhow::Result<openrage_app::metadata::Original> {
+    let rdr2 = metadata_game().ok_or_else(|| anyhow::anyhow!("metadata of this game cannot be written"))?;
+    let data = if rdr2 {
+        read_rdr2_file(vpath)?
+    } else {
+        let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+        read_vpath(&game_dir.ok_or_else(|| anyhow::anyhow!("no game folder"))?, vpath, keys)?
+    };
+    Ok(openrage_app::metadata::Original { data, rdr2 })
+}
+
 /// Opens a text file: XML in the XML window (tree, fields, colored text),
 /// anything else in the text editor.
 pub(crate) fn open_text_file(ui: &AppWindow, vpath: String) {
     let lower = vpath.to_ascii_lowercase();
-    if lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
+    // Binary files that the editor shows in their text form (GTA IV's web pages, path nodes, …).
+    let form = matches!(text_file(&vpath), Some(TextFile::Form(form)) if form.in_window());
+    if form || lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
         return open_editor(ui, vpath);
     }
     ui.set_status(format!("Opening {vpath} …").into());
@@ -103,6 +133,24 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
+/// How a binary file that the editor shows as text is converted: placements, path nodes, records and the like, and
+/// the files of GTA VI whose text can be put back.
+pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
+    text_file(vpath).filter(|kind| match kind {
+        TextFile::Form(form) => form.in_window(),
+        TextFile::Gta6(_) => kind.can_import(),
+        TextFile::Table(_) => false,
+    })
+}
+
+/// Such a file as a document, converted back on saving.
+pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> anyhow::Result<editor::Document> {
+    let game = with_app(|a| a.game_dir.clone());
+    let data = read_text_original(ui, kind, &vpath)?;
+    let text = kind.to_text(game.as_deref(), &vpath, &data)?;
+    Ok(editor::Document::text_form(vpath, kind, text, data))
+}
+
 pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     if vpath.to_ascii_lowercase().ends_with(".ysc") {
         return open_script_view(ui, vpath);
@@ -129,13 +177,10 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         }
         return;
     }
-    if let Some(form) = TextForm::of(&vpath).filter(|f| f.in_window()) {
-        // A GTA IV placement file, path nodes or navigation mesh: as text, converted back on saving.
-        let game = with_app(|a| a.game_dir.clone());
-        let read = read_file(ui, &vpath).and_then(|d| form.to_text(game.as_deref(), &d).map(|(text, _)| (text, d)));
-        match read {
-            Ok((text, data)) => {
-                editor::open(ui, editor::Document::text_form(vpath, text, data));
+    if let Some(kind) = editor_form(&vpath) {
+        match form_document(ui, kind, vpath.clone()) {
+            Ok(doc) => {
+                editor::open(ui, doc);
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(ui, format!("Cannot open {vpath}: {e:#}")),
@@ -202,7 +247,14 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
     {
         return openrage_app::metadata::load(&dir, keys, vpath);
     }
-    openrage_app::metadata::from_bytes(&read_file(ui, vpath)?)
+    let data = read_file(ui, vpath)?;
+    if let Some((dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) {
+        openrage_app::audiodata::register_names(&dir, keys, vpath);
+    }
+    if let Some(form) = TextForm::of(vpath).filter(|f| f.is_gta5()) {
+        return form.to_xml(&data);
+    }
+    openrage_app::metadata::from_bytes(&data)
 }
 
 /// Shows a metadata file as XML in a read-only editor window.
@@ -229,10 +281,11 @@ pub(crate) fn export_swf(ui: &AppWindow, vpath: String) {
     };
     let name = vpath.rsplit('/').next().unwrap_or(&vpath);
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned();
+    let title = export_title(Format::Swf);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export as SWF")
+            .set_title(title)
             .set_file_name(format!("{stem}.swf"))
             .add_filter("Flash movie", &["swf"])
             .save_file()
@@ -261,27 +314,43 @@ pub(crate) fn write_export(
     })
 }
 
-/// Asks for a file name and writes a text table as text (`.oxt` for `.gxt2`, like OpenIV).
-pub(crate) fn export_text_table(ui: &AppWindow, vpath: String) {
-    use openrage_app::texttable::{self, Kind};
-    let Some(kind) = Kind::of(&vpath) else { return };
+/// The text form of the file called `name` in the open game, if it has one.
+pub(crate) fn text_file(name: &str) -> Option<TextFile> {
+    match file_types::open_game() {
+        Some(game) => TextFile::in_game(game, name),
+        None => TextFile::of(name, false),
+    }
+}
+
+/// Reads a file to turn it into text, or to put a text back into it.
+pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
+    match kind {
+        TextFile::Gta6(_) => read_gta6_file(vpath),
+        TextFile::Table(_) | TextFile::Form(_) if file_types::open_game() == Some(Game::Rdr2) => read_rdr2_file(vpath),
+        _ => read_file(ui, vpath),
+    }
+}
+
+/// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).
+pub(crate) fn export_text(ui: &AppWindow, vpath: String) {
+    let Some(kind) = text_file(&vpath) else { return };
     // Also before the read: the file may be half rewritten.
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
-    let text = match read_file(ui, &vpath).and_then(|d| texttable::to_text(kind, &d)) {
-        Ok((t, _)) => t,
+    let game = with_app(|a| a.game_dir.clone());
+    let text = match read_text_original(ui, kind, &vpath).and_then(|d| kind.to_text(game.as_deref(), &vpath, &d)) {
+        Ok(t) => t,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };
-    let name = vpath.rsplit('/').next().unwrap_or(&vpath);
-    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned();
+    let name = kind.text_file_name(vpath.rsplit('/').next().unwrap_or(&vpath));
+    let title = export_title(Format::Text);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let ext = kind.text_extension();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export as text")
-            .set_file_name(format!("{stem}.{ext}"))
-            .add_filter(kind.name(), &[ext])
+            .set_title(title)
+            .set_file_name(name)
+            .add_filter(kind.name(), &[kind.text_extension()])
             .save_file()
         else {
             return;
@@ -308,10 +377,11 @@ pub(crate) fn export_xml_from(ui: &AppWindow, vpath: String, notice: mods_ui::No
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };
     let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
+    let title = export_title(Format::Xml);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export XML")
+            .set_title(title)
             .set_file_name(format!("{name}.xml"))
             .add_filter("XML", &["xml"])
             .save_file()
@@ -374,7 +444,7 @@ pub(crate) fn save_file(
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }
-            done(result.map_err(|e| format!("{e:#}")));
+            done(result.map(noted).map_err(|e| format!("{e:#}")));
         });
     });
 }

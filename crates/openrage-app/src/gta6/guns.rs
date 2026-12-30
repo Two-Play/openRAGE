@@ -48,6 +48,8 @@ const ANY: u32 = 0xFED5_F24B;
 const ALL: u32 = 0xE6B9_CF20;
 const CONDITIONS: &str = "hash_D566F590";
 const NOT: u32 = 0x53EB_52D6;
+/// The elements an option without one of its own is rolled from: the bottles of the molotov.
+const CHOICES: &str = "hash_A41C95E0";
 /// An element's set of materials.
 const MATERIALS: &str = "hash_72F5E33E";
 
@@ -159,7 +161,10 @@ fn build(item: Xml) -> Option<(u32, HashSet<u32>)> {
 }
 
 fn slot(item: Xml) -> Slot {
-    let option = |o: Xml| Some((child_hash(o, OPTION_ELEMENT)?, Condition::read(child(o, CONDITION))));
+    let element = |o: Xml| child_hash(o, OPTION_ELEMENT).filter(|element| *element != 0);
+    // The game rolls one of several; here it is always the first.
+    let rolled = |o: Xml| list(o, CHOICES).into_iter().find_map(element);
+    let option = |o: Xml| Some((element(o).or_else(|| rolled(o))?, Condition::read(child(o, CONDITION))));
     list(item, SLOT_OPTIONS).into_iter().filter_map(option).collect()
 }
 
@@ -266,9 +271,28 @@ impl Guns {
     }
 }
 
-/// What `by_path` has for `vpath`, which may start at the game folder or be a full path.
+/// The finest model beside the coarse one at `path`, which the metadata names: `w_me_bat_hi.#dr` for
+/// `w_me_bat.#dr`. `path` itself if there is none.
+pub(crate) fn finest(game: &Path, path: &str) -> String {
+    let fine = path.rsplit_once('.').map(|(stem, extension)| format!("{stem}{FINE}.{extension}"));
+    fine.filter(|fine| rage_mods::resolve(game, fine, None).is_ok()).unwrap_or_else(|| path.to_owned())
+}
+
+/// The coarse model that a fine one at `path` belongs to.
+pub(crate) fn coarse(path: &str) -> Option<String> {
+    let (stem, extension) = path.rsplit_once('.')?;
+    let stem =
+        stem.get(..stem.len().checked_sub(FINE.len())?).filter(|s| stem[s.len()..].eq_ignore_ascii_case(FINE))?;
+    Some(format!("{stem}.{extension}"))
+}
+
+/// How the names of the finest models end.
+const FINE: &str = "_hi";
+
+/// What `by_path` has for `vpath`, which may start at the game folder or be a full path. A fine model
+/// has what its coarse one has.
 fn found_by_path<'a, T>(by_path: &'a HashMap<String, T>, vpath: &str) -> Option<&'a T> {
-    let lower = vpath.to_ascii_lowercase();
+    let lower = coarse(vpath).unwrap_or_else(|| vpath.to_owned()).to_ascii_lowercase();
     let starts = std::iter::once(0).chain(lower.match_indices('/').map(|(i, _)| i + 1));
     starts.filter_map(|at| by_path.get(&lower[at..])).next()
 }
@@ -289,8 +313,7 @@ pub(crate) struct Placed {
 }
 
 /// How the first bone of a part and the bone it sits on start.
-const PART: &str = "AAP_";
-const PLACE: &str = "WAP_";
+pub(crate) const PLACES: (&str, &str) = ("AAP_", "WAP_");
 
 /// The places for parts by their names: where they are, and the bone of the
 /// gun's own skeleton they move with.
@@ -298,31 +321,32 @@ type Places = HashMap<String, (Mat4, usize)>;
 
 /// Adds the places a piece at `at` has. It moves with `bone`; the gun itself
 /// (`None`) with each of its bones.
-fn offer(places: &mut Places, skeleton: &Skeleton, at: &Mat4, bone: Option<usize>) {
+fn offer(places: &mut Places, prefix: &str, skeleton: &Skeleton, at: &Mat4, bone: Option<usize>) {
     for (i, (b, world)) in skeleton.bones.iter().zip(skeleton.world_transforms()).enumerate() {
-        if let Some(place) = b.name.strip_prefix(PLACE) {
+        if let Some(place) = b.name.strip_prefix(prefix) {
             places.entry(place.to_ascii_lowercase()).or_insert((math::mul(at, &world), bone.unwrap_or(i)));
         }
     }
 }
 
 /// Puts parts where they belong on a gun with the skeleton `base`. A part may
-/// sit on one that comes later. Those without a place are left out.
-pub(crate) fn place(base: &Skeleton, mut parts: Vec<(String, Drawable)>) -> Vec<Placed> {
+/// sit on one that comes later. Those without a place are left out. How the bones start, of a part and of its
+/// place: [`PLACES`] here.
+pub(crate) fn place(base: &Skeleton, mut parts: Vec<(String, Drawable)>, (own, on): (&str, &str)) -> Vec<Placed> {
     let mut known = HashMap::new();
-    offer(&mut known, base, &math::IDENTITY, None);
+    offer(&mut known, on, base, &math::IDENTITY, None);
     let mut placed = Vec::new();
     loop {
         let fits = parts.iter().enumerate().find_map(|(i, (_, part))| {
             let skeleton = part.skeleton.as_ref()?;
-            let (at, bone) = *known.get(&skeleton.bones.first()?.name.strip_prefix(PART)?.to_ascii_lowercase())?;
+            let (at, bone) = *known.get(&skeleton.bones.first()?.name.strip_prefix(own)?.to_ascii_lowercase())?;
             let transform = math::mul(&at, &math::inverse_affine(skeleton.world_transforms().first()?));
             Some((i, transform, bone))
         });
         let Some((i, transform, bone)) = fits else { return placed };
         let (name, mut drawable) = parts.remove(i);
         if let Some(skeleton) = &drawable.skeleton {
-            offer(&mut known, skeleton, &transform, Some(bone));
+            offer(&mut known, on, skeleton, &transform, Some(bone));
         }
         // It moves as a whole: the bones its meshes name are its own.
         for mesh in &mut drawable.meshes {

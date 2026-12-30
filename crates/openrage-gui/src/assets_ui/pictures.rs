@@ -50,12 +50,18 @@ pub(super) fn make_all(
     progress: impl Fn(usize),
 ) {
     let _resources = crate::gpu::ThreadResources;
+    if let Some(source) = todo.first().map(Asset::source)
+        && let Err(e) = source.prepare(game_dir, stop)
+    {
+        log::warn!("Preview pictures: {e:#}");
+        return;
+    }
     let mut done = 0;
     for batch in todo.chunks(BATCH) {
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        let loaded: Vec<_> = batch.par_iter().map(|v| (v, load(game_dir, keys.clone(), v))).collect();
+        let loaded: Vec<_> = batch.par_iter().map(|v| (v, load_for_picture(game_dir, keys.clone(), v))).collect();
         for (v, model) in loaded {
             let written = model.and_then(|m| render_picture(m, v)).and_then(|webp| write(root, v, &webp));
             if let Err(e) = written {
@@ -69,6 +75,10 @@ pub(super) fn make_all(
 
 pub(super) fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> anyhow::Result<Arc<ModelPreview>> {
     Ok(Arc::new(model_preview(assets::load(game_dir, keys, v)?)))
+}
+
+fn load_for_picture(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> anyhow::Result<Arc<ModelPreview>> {
+    Ok(Arc::new(model_preview(v.source().load_for_picture(game_dir, keys, v)?)))
 }
 
 /// Writes the picture next to its place first and moves it there when complete:
@@ -87,16 +97,16 @@ pub(super) fn write(root: &Path, v: &Asset, data: &[u8]) -> anyhow::Result<()> {
 }
 
 /// What paint and glass are for the GPU's studio light.
-const KINDS: Kinds = Kinds { paint: crate::gpu::PAINT, glass: crate::gpu::GLASS };
+pub(super) const KINDS: Kinds =
+    Kinds { paint: crate::gpu::PAINT, glass: crate::gpu::GLASS, lens: crate::gpu::LENS, glow: crate::gpu::LAMP };
 
 /// The preview picture of `v` from its model: its paint (vehicles), studio
 /// light, cropped to the model; WebP.
 pub(super) fn render_picture(preview: Arc<ModelPreview>, v: &Asset) -> anyhow::Result<Vec<u8>> {
     let mut look = preview.loaded.default_look();
-    paint::apply(&preview.loaded, &mut look, v.paint, Some(KINDS));
+    paint::apply(&preview.loaded, &mut look, preview.loaded.default_paint().or(v.paint), Some(KINDS));
     let (lo, hi) = openrage_app::render::bounds(&preview.loaded, &look.parts).context("nothing to show")?;
-    let camera =
-        openrage_app::render::orbit_camera(lo, hi, thumbs::view_of(v.category, preview.loaded.skeleton.as_ref()));
+    let camera = openrage_app::render::orbit_camera(lo, hi, thumbs::view_for(v.category, &preview.loaded));
     // Weapons lie in the air, seen from the side: no ground for a shadow.
     let shadow = v.category != Category::Weapons;
     let scene = crate::thumb_shadow::Scene { preview: &preview, look: &look, skin: None, bounds: (lo, hi) };

@@ -17,9 +17,8 @@
 //!   copies themselves in the same order, four copies of the texture slots
 //!   (a pointer per slot, the first copy is the one that is filled in, each a
 //!   texture reference of 0x50 bytes with the name of the texture at `0x28`),
-//!   the number of each sampler, one byte, and behind them (16-byte aligned) a
-//!   second table of pointers and second copies of the buffers, which the size
-//!   at `0x3A` does not count;
+//!   and the number of each sampler, one byte. Nothing follows: in the game's
+//!   files the block of the next shader mostly starts right there;
 //! * parameter table: `0x00` number of buffers, `0x01` of textures, `0x03` of
 //!   samplers, `0x04` number of parameters (u32), then a hash and a value for
 //!   each: textures `4 × slot`, samplers `2 + 4 × slot`, constants
@@ -289,18 +288,13 @@ fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u6
     let textures_at = buffers * COPIES * 8 + COPIES * sum;
     let unknowns_at = textures_at + COPIES * c.textures * 8;
     let samplers_at = unknowns_at + COPIES * c.unknowns * 8;
-    // The game keeps a second set of the buffers behind the sampler numbers.
-    let second_at = (samplers_at + c.samplers).next_multiple_of(16);
-    // The second set takes as much room as the first block.
-    let mut memory = vec![0u8; 2 * second_at];
-    for set in [0, second_at] {
-        let mut at = buffers * COPIES * 8;
-        for frame in 0..COPIES {
-            for (b, data) in contents.iter().enumerate() {
-                put_u64(&mut memory, set + (frame * buffers + b) * 8, base + (set + at) as u64);
-                memory[set + at..set + at + data.len()].copy_from_slice(data);
-                at += data.len();
-            }
+    let mut memory = vec![0u8; samplers_at + c.samplers];
+    let mut at = buffers * COPIES * 8;
+    for frame in 0..COPIES {
+        for (b, data) in contents.iter().enumerate() {
+            put_u64(&mut memory, (frame * buffers + b) * 8, base + at as u64);
+            memory[at..at + data.len()].copy_from_slice(data);
+            at += data.len();
         }
     }
     for (i, r) in references.iter().enumerate() {
@@ -700,6 +694,20 @@ pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, 
     write_drawable_for(out, drawable, bones, None)
 }
 
+/// Refuses a drawable without models or shaders, or with a model on a bone beyond the skeleton's `bones`.
+fn check_complete(drawable: &Drawable, bones: usize) -> Result<(), ResourceError> {
+    if drawable.lods.iter().all(Vec::is_empty) {
+        return Err(bad("the drawable has no model in any detail level"));
+    }
+    if drawable.shaders.is_empty() {
+        return Err(bad("the drawable has no shaders"));
+    }
+    if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
+        return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
+    }
+    Ok(())
+}
+
 /// Like [`write_drawable`] for a drawable whose models move with the `bones`
 /// bones of a skeleton, its own or one that is there already. Shader slots that
 /// name a texture of `dictionary` point at it; without one the drawable's own
@@ -710,15 +718,7 @@ pub(super) fn write_drawable_for(
     bones: usize,
     dictionary: Option<&Dictionary>,
 ) -> Result<u64, ResourceError> {
-    if drawable.lods.iter().all(Vec::is_empty) {
-        return Err(bad("the drawable has no model in any detail level"));
-    }
-    if drawable.shaders.is_empty() {
-        return Err(bad("the drawable has no shaders"));
-    }
-    if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
-        return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
-    }
+    check_complete(drawable, bones)?;
     let at = out.add(&[0u8; ROOT_SIZE]);
     let own;
     let dictionary = match dictionary {

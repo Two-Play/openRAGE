@@ -7,8 +7,8 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use openrage_app::oiv::Metadata;
 use openrage_app::oiv::install::Report;
+use openrage_app::oiv::{Metadata, Package};
 
 use crate::*;
 
@@ -106,12 +106,18 @@ impl State {
     }
 }
 
+/// The name of an archive of any game that packages are for (`.img`: GTA IV).
+pub(crate) fn is_archive_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".rpf") || name.ends_with(".img")
+}
+
 /// `x64e.rpf/levels/a.ymap` → (`x64e.rpf`, `levels/a.ymap`), `update/update.rpf/common/x.meta` →
 /// (`update/update.rpf`, `common/x.meta`); a path outside archives has no archive.
 pub(crate) fn split_target(target: &str) -> (String, String) {
     let target = target.replace('\\', "/");
     let parts: Vec<&str> = target.split('/').filter(|p| !p.is_empty()).collect();
-    match parts.iter().position(|p| p.to_ascii_lowercase().ends_with(".rpf")) {
+    match parts.iter().position(|p| is_archive_name(p)) {
         Some(i) => (parts[..=i].join("/"), parts[i + 1..].join("/")),
         None => (String::new(), parts.join("/")),
     }
@@ -124,21 +130,27 @@ fn change_kind(action: &str) -> i32 {
         "Delete" => 2,
         "Edit" => 3,
         "Create" => 4,
+        "Defragment" => 6,
         _ => 5,
     }
 }
 
 /// The messages about one subject: how they begin and end around it, and the case `oiv_install.slint` explains.
 /// The first that fits counts.
-const MESSAGES: [(&str, &str, i32); 8] = [
+const MESSAGES: [(&str, &str, i32); 13] = [
     ("the package lacks content file ", "", 1),
     ("archive type ", " is not supported for GTA V", 2),
+    ("archive type ", " is not supported for GTA IV", 2),
     ("archive ", " does not exist", 3),
     ("text file ", " does not exist", 4),
     ("XML file ", " does not exist", 5),
     ("PSO file ", " does not exist", 7),
     ("", " does not exist; nothing to delete", 11),
     ("", ": game files are never deleted; skipped", 12),
+    ("", ": image archives have no folders", 13),
+    ("", ": GTA IV has no archives inside archives", 14),
+    ("the package is for ", "", 8),
+    ("FusionFix is not installed", "", 15),
 ];
 
 /// The case a message belongs to and what it is about; 0 for one without an explanation of its own.
@@ -156,6 +168,8 @@ fn case_of(text: &str) -> (i32, &str) {
 /// What the tool said about a package's problem, sorted into the cases `oiv_install.slint` explains.
 pub(crate) fn classify(text: &str, blocker: bool) -> Problem {
     let (kind, subject) = case_of(text);
+    // Of the games, only the one the package is for: the open one is known.
+    let subject = if kind == 8 { subject.split(", not for ").next().unwrap_or(subject) } else { subject };
     Problem { blocker, kind, subject: subject.trim_matches('"').to_owned(), technical: text.to_owned() }
 }
 
@@ -274,6 +288,35 @@ pub(crate) fn installing() -> bool {
     with_state(|s| s.stage == Stage::Installing) == Some(true)
 }
 
+/// The names of the contents of `pkg` to choose from in this game and which one is chosen; none when there is no choice.
+pub(crate) fn contents(pkg: &Package, game_dir: &Path) -> (Vec<String>, usize) {
+    let choices = pkg.choices(game_dir);
+    if choices.len() < 2 {
+        return (Vec::new(), 0);
+    }
+    let chosen = choices.iter().position(|&i| pkg.chosen().is_some_and(|c| std::ptr::eq(c, &pkg.contents[i])));
+    let name = |&i: &usize| {
+        let c = &pkg.contents[i];
+        if c.description.is_empty() { c.label() } else { format!("{} – {}", c.label(), c.description) }
+    };
+    (choices.iter().map(name).collect(), chosen.unwrap_or(0))
+}
+
+/// Lists the contents to choose from (see [`contents`]) in the window.
+pub(crate) fn set_contents((names, chosen): (Vec<String>, usize)) {
+    if let Some(win) = window() {
+        let names: Vec<SharedString> = names.iter().map(Into::into).collect();
+        win.set_contents(ModelRc::new(VecModel::from(names)));
+        win.set_content(chosen as i32);
+    }
+}
+
+/// Another content of the package was chosen: what it does takes the place of the old preview.
+pub(crate) fn set_offer(offer: Offer) {
+    with_state(|s| *s = State::new(offer));
+    refresh();
+}
+
 /// Shows a package in the window: its preview, ready to install.
 pub(crate) fn show(ui: &AppWindow, offer: Offer) {
     // A package that is being installed is not replaced by another.
@@ -291,6 +334,7 @@ pub(crate) fn show(ui: &AppWindow, offer: Offer) {
     };
     STATE.with(|s| *s.borrow_mut() = Some(State::new(offer)));
     win.set_tab(0);
+    win.set_contents(ModelRc::default());
     win.set_technical(false);
     win.set_unlock_visible(false);
     win.set_theme_mode(ui.get_theme_mode());
@@ -336,6 +380,7 @@ fn action(ui: &AppWindow, what: &str, value: i32) {
     match what {
         "close" => close(),
         "install" => crate::mods_ui::install_package(ui),
+        "content" => crate::mods_ui::choose_content(ui, usize::try_from(value).unwrap_or(usize::MAX)),
         "group" => {
             with_state(|s| s.toggle(usize::try_from(value).unwrap_or(usize::MAX)));
             refresh();

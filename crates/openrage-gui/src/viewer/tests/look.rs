@@ -191,10 +191,7 @@ fn ambulance() -> Arc<ModelPreview> {
     let mut loaded = openrage_app::models::LoadedModel::from_drawables(vec![("ambulance".into(), body)]);
     let pictures = [format!("{CLOTH}_tex"), "ambulance_sign_1".into(), "ambulance_sign_2".into()];
     loaded.set_shared(pictures.iter().map(|n| Arc::new(texture(n))).collect());
-    loaded.liveries = openrage_app::models::Liveries {
-        names: vec!["ambulance_sign_1".into(), "ambulance_sign_2".into()],
-        current: 0,
-    };
+    loaded.liveries.names = vec!["ambulance_sign_1".into(), "ambulance_sign_2".into()];
     Arc::new(crate::model_preview(loaded))
 }
 
@@ -234,4 +231,11 @@ fn choosing_a_livery_swaps_its_picture_and_keeps_the_look() {
     let shown = Arc::clone(h.state.borrow().model().unwrap());
     set_livery(&h.win.as_weak(), &h.state, 1);
     assert!(Arc::ptr_eq(&shown, h.state.borrow().model().unwrap()));
+}
+
+#[test]
+fn a_model_opened_from_its_picture_starts_in_studio_light_unless_another_shading_was_picked() {
+    use crate::viewer::options::first_shading;
+    assert_eq!([first_shading(None, true), first_shading(Some(0), true), first_shading(Some(4), true)], [1, 1, 4]);
+    assert_eq!([first_shading(None, false), first_shading(Some(4), false)], [0, 4]);
 }

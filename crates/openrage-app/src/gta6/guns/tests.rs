@@ -86,7 +86,7 @@ fn parts_sit_on_the_bones_named_like_theirs() {
         part("loose", &[("Barrel", -1, [0.0; 3])]),
         ("bare".to_owned(), Drawable::default()),
     ];
-    let placed = place(&base, parts);
+    let placed = place(&base, parts, PLACES);
     let at: Vec<(&str, &[f32], usize)> =
         placed.iter().map(|p| (p.name.as_str(), &p.transform[12..15], p.bone)).collect();
     assert_eq!(at, [("frame", &[1.0, 0.0, 0.0][..], 1), ("barrel", &[1.0, 1.5, 0.0][..], 1)]);
@@ -125,4 +125,24 @@ fn gta6_game_gives_parts_with_a_place() {
     }
     println!("{} guns of {}, {without} of {all} parts without a place", paths.len(), guns.by_base.len());
     assert!(paths.len() > 30 && without * 20 < all);
+}
+
+#[test]
+fn an_option_without_an_element_is_the_first_of_its_choices() {
+    let xml = r#"<R><L><Item type="hash_5AD6772F"><Name value="bottle bomb" /><hash_D566F590><Item><hash_C87176C1>
+      <Item><hash_CAC8083D value="0x00000000" /><hash_86C3D806 /></Item>
+      <Item><hash_CAC8083D value="0x00000000" /><hash_86C3D806 /><hash_A41C95E0>
+       <Item><hash_CAC8083D value="0x00000000" /></Item><Item><hash_CAC8083D value="beer" /></Item>
+       <Item><hash_CAC8083D value="rum" /></Item></hash_A41C95E0></Item>
+     </hash_C87176C1></Item></hash_D566F590></Item></L></R>"#;
+    assert_eq!(parse(xml).assemblies[&joaat("bottle bomb")], [vec![(joaat("beer"), Condition::Always)]]);
+}
+
+#[test]
+fn a_fine_model_has_what_its_coarse_one_has() {
+    assert_eq!(coarse("a/W_Bat_HI.#dr").as_deref(), Some("a/W_Bat.#dr"));
+    assert_eq!((coarse("a/w_bat.#dr"), coarse("hi"), coarse("é.x")), (None, None, None));
+    let sets = HashMap::from([("a/w_bat.#dr".to_owned(), 7)]);
+    assert_eq!(found_by_path(&sets, "/game/a/w_bat_hi.#dr"), Some(&7));
+    assert_eq!(found_by_path(&sets, "a/w_bat_mid.#dr"), None);
 }

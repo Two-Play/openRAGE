@@ -29,15 +29,15 @@ use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use crate::texture::ytd::{Layout, TextureDictionary, VERSION_RDR2, rdr2_reserved_blocks};
-use crate::texture::ytd_write::{Edit, check_pixel_data, find_texture, overwrite_pixels, same_shape};
+use crate::texture::ytd_write::{Edit, check_pixel_data, check_rename, find_texture, overwrite_pixels, same_shape};
 use crate::texture::{Dimension, Format, Texture};
 
 const GRAPHICS: u64 = 0x6000_0000;
 const ROOT_SIZE: usize = 64;
 const TEXTURE_SIZE: usize = 0xB0;
 /// Segments larger than this are made of pages of this size (the last may be smaller).
-const PAGE: usize = 0x1_0000;
-const PIXEL_ALIGN: usize = 256;
+pub(crate) const PAGE: usize = 0x1_0000;
+pub(crate) const PIXEL_ALIGN: usize = 256;
 /// Bytes of the pages info before the room for the page addresses.
 const PAGES_INFO: usize = 16;
 /// Most bytes of a segment: its size shares a 32-bit word with flags.
@@ -121,7 +121,7 @@ pub fn apply(res: &Resource, dict: &TextureDictionary, edits: &[Edit]) -> Result
     }
     let same = |e: &Edit| match e {
         Edit::Set(t) => find_texture(dict, &t.name).is_some_and(|i| same_shape(&dict.textures[i], t)),
-        Edit::Remove(_) => false,
+        Edit::Remove(_) | Edit::Rename { .. } => false,
     };
     if edits.iter().all(same) {
         let resource = overwrite_pixels(res, dict, edits)?;
@@ -135,6 +135,10 @@ pub fn apply(res: &Resource, dict: &TextureDictionary, edits: &[Edit]) -> Result
                 let i = find_slot(&slots, name).ok_or_else(|| bad(format!("{name}: no such texture")))?;
                 slots.remove(i);
                 removed += 1;
+            }
+            Edit::Rename { from, to } => {
+                let i = check_rename(slots.iter().map(|s| s.name.as_str()), from, to)?;
+                slots[i].name.clone_from(to);
             }
             Edit::Set(t) => match find_slot(&slots, &t.name) {
                 Some(i) => {
@@ -258,7 +262,7 @@ fn put_u32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn put_u64(b: &mut [u8], at: usize, v: u64) {
+pub(crate) fn put_u64(b: &mut [u8], at: usize, v: u64) {
     b[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -275,7 +279,7 @@ impl Slot<'_> {
 }
 
 /// Writes size, format and kind of a texture into its structure.
-fn put_shape(s: &mut [u8], t: &Texture, reserved: usize) {
+pub(crate) fn put_shape(s: &mut [u8], t: &Texture, reserved: usize) {
     let block = t.format.block_or_pixel_bytes();
     put_u32(s, 0x08, (reserved / block as usize) as u32);
     put_u32(s, 0x0C, block);

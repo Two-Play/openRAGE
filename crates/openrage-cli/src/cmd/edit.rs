@@ -2,8 +2,6 @@
 
 use crate::*;
 
-mod gta4_model;
-
 pub(crate) fn cmd_repack(
     game_dir: &Path,
     archive: &str,
@@ -13,6 +11,7 @@ pub(crate) fn cmd_repack(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     use openrage_app::repack::{Edit, repack_into};
+    openrage_app::gta6::install::refuse_archive(game_dir, archive)?;
     let rpf = match vfs::resolve(game_dir, archive, keys)? {
         Node::ArchiveDir(rpf, id) if id == Rpf7::ROOT => rpf,
         _ => bail!("{archive} is not an archive"),
@@ -33,38 +32,57 @@ pub(crate) fn cmd_repack(
     Ok(())
 }
 
+pub(crate) fn cmd_defragment(game_dir: &Path, archives: &[String], keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    for archive in archives {
+        let done = openrage_app::defragment::defragment(game_dir, keys.clone(), archive, None)?;
+        if done.saved() == 0 {
+            outln!("{}: nothing to save ({}).", done.rel, human(done.old_len));
+        } else {
+            outln!("{}: {} instead of {}.", done.rel, human(done.new_len), human(done.old_len));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn load_ytd(
     game_dir: &Path,
     path: &str,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<rage_formats::ytd::TextureDictionary> {
-    match vfs::resolve(game_dir, path, keys)? {
+    if openrage_app::gta6::pool::pool_of(path).is_some() {
+        return openrage_app::gta6::pool::page(game_dir, path);
+    }
+    match shown(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
-        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
+        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i, path),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
-        Node::PlainFile(p) if openrage_app::textures::is_loose_resource(&p) => {
-            openrage_app::textures::loose_dictionary(&p)
-        }
-        // An RDR2 dictionary replaced in lml/replace (an RSC8 file).
-        Node::PlainFile(p) => rsc8_ytd(&p, path),
+        Node::PlainFile(p) => openrage_app::textures::loose_dictionary(&p),
         Node::Rpf9File(rpf, i) => openrage_app::textures::gta6_dictionary(&rpf, i),
         _ => bail!("{path} is not a file inside an archive"),
     }
 }
 
-fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize) -> Result<rage_formats::ytd::TextureDictionary> {
+fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
     let entry = &rpf.entries().context("no entries")?[i];
-    Ok(rage_formats::ytd::parse_rdr2(&rpf.read_resource(entry)?)?)
+    rdr2_dictionary(&rpf.read_resource(entry)?, path)
 }
 
-fn rsc8_ytd(p: &Path, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
-    let res = rage_rpf::rpf8::parse_resource_file(&std::fs::read(p)?)
-        .with_context(|| format!("{path} is not a file inside an archive or an RSC8 resource"))?;
-    Ok(rage_formats::ytd::parse_rdr2(&res)?)
+/// A dictionary of Red Dead Redemption 2, or the textures of a model of its own.
+fn rdr2_dictionary(res: &rage_resource::Resource, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::gta5_model_ext(path).is_some() {
+        return openrage_app::textures::rdr2_textures(res, path)
+            .with_context(|| format!("{path} has no textures of its own"));
+    }
+    Ok(rage_formats::ytd::parse_rdr2(res)?)
 }
 
 /// A `.ytd`, or the textures of a GTA V model of its own.
 fn gta5_ytd(rpf: &Rpf7, id: EntryId, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::is_particles(path) {
+        return rage_formats::ypt::parse(&rpf.read_resource(id)?)?
+            .textures
+            .with_context(|| format!("{path} has no textures"));
+    }
     if openrage_app::textures::gta5_model_ext(path).is_some() {
         return openrage_app::textures::gta5_model_textures(&rpf.read_resource(id)?, path)
             .with_context(|| format!("{path} has no textures of its own"));
@@ -92,7 +110,10 @@ pub(crate) fn cmd_textures(
     png: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let dict = load_ytd(game_dir, path, keys)?;
+    list_and_export(&load_ytd(game_dir, path, keys)?, export, png)
+}
+
+fn list_and_export(dict: &rage_formats::ytd::TextureDictionary, export: Option<&Path>, png: bool) -> Result<()> {
     for t in &dict.textures {
         outln!(
             "{:<32} {:>5}x{:<5} {:<14} mips {:>2}  {:>8}  {}",
@@ -112,19 +133,16 @@ pub(crate) fn cmd_textures(
     fs::create_dir_all(dir)?;
     let mut written = 0;
     for t in &dict.textures {
-        let Some(name) = vfs::safe_relative_path(&t.name) else {
-            eprintln!("warning: skipped unsafe texture name {:?}", t.name);
-            continue;
-        };
-        let (target, bytes) = if png {
+        let (extension, bytes) = if png {
             let Some(rgba) = t.to_rgba() else {
                 eprintln!("warning: {}: no PNG decoder for {}", t.name, t.format.name());
                 continue;
             };
-            (dir.join(name).with_extension("png"), rage_formats::png(t.width, t.height, &rgba)?)
+            ("png", rage_formats::png(t.width, t.height, &rgba)?)
         } else {
-            (dir.join(name).with_extension("dds"), rage_formats::dds::to_dds(t))
+            ("dds", rage_formats::dds::to_dds(t))
         };
+        let target = dir.join(openrage_app::textures::export_name(&t.name, extension));
         fs::write(&target, bytes).with_context(|| format!("writing {}", target.display()))?;
         written += 1;
     }
@@ -132,9 +150,26 @@ pub(crate) fn cmd_textures(
     Ok(())
 }
 
-/// `openrage new-ytd`: writes a new RDR2 dictionary made from the pictures of `folder` to `out`.
-pub(crate) fn cmd_new_ytd(folder: &Path, out: &Path, pictures: &PictureOptions) -> Result<()> {
-    let made = openrage_app::textures::new_rdr2_dictionary(folder, &pictures.import_options()?)?;
+/// `openrage new-ytd`: writes a new dictionary, empty or made from the pictures of `folder`, to `out`.
+pub(crate) fn cmd_new_ytd(
+    game: DictionaryChoice,
+    folder: Option<&Path>,
+    out: &Path,
+    pictures: &PictureOptions,
+) -> Result<()> {
+    use rage_formats::ytd::Layout;
+    let layout = match game {
+        DictionaryChoice::Gta4 => Layout::Gta4,
+        DictionaryChoice::Gta5 => Layout::Legacy,
+        DictionaryChoice::Gta5e => Layout::Enhanced,
+        DictionaryChoice::Rdr2 => Layout::Rdr2,
+    };
+    let Some(folder) = folder else {
+        openrage_app::textures::loose::write_new(out, &openrage_app::textures::new_dictionary(layout, &[])?)?;
+        outln!("Saved {}, an empty dictionary.", out.display());
+        return Ok(());
+    };
+    let made = openrage_app::textures::dictionary_from_folder(layout, folder, &pictures.import_options()?)?;
     for t in &made.textures {
         outln!(
             "{}: {}×{} {} with {} mip levels ({})",
@@ -151,9 +186,11 @@ pub(crate) fn cmd_new_ytd(folder: &Path, out: &Path, pictures: &PictureOptions) 
     Ok(())
 }
 
-/// The `--set` and `--remove` arguments of `openrage textures`.
+/// The arguments of `openrage textures` that change something.
 pub(crate) struct TextureEdits<'a> {
     pub(crate) sets: &'a [String],
+    pub(crate) set_all: &'a [PathBuf],
+    pub(crate) renames: &'a [String],
     pub(crate) removes: &'a [String],
 }
 
@@ -191,10 +228,16 @@ pub(crate) fn cmd_edit_textures(
     save: Option<&Path>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use rage_formats::ytd_write::Edit;
     let import = pictures.import_options()?;
-    let existing = if edits.sets.is_empty() {
+    let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
+    if gta6 && save.is_none() {
+        eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    }
+    let existing = if edits.sets.is_empty() && edits.set_all.is_empty() {
         None
+    } else if openrage_app::gta6::pool::pool_of(path).is_some() && edits.set_all.is_empty() {
+        let names: Vec<&str> = edits.sets.iter().filter_map(|s| Some(s.split_once('=')?.0)).collect();
+        Some(openrage_app::gta6::pool::dictionary(game_dir, path, &names)?)
     } else {
         load_ytd(game_dir, path, keys.clone())
             .inspect_err(|e| {
@@ -202,24 +245,7 @@ pub(crate) fn cmd_edit_textures(
             })
             .ok()
     };
-    let mut list = Vec::new();
-    for s in edits.sets {
-        let (name, file) = s.split_once('=').context("--set expects name=file")?;
-        let texture =
-            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?;
-        if !file.to_ascii_lowercase().ends_with(".dds") {
-            outln!(
-                "{name}: {}×{} {} with {} mip levels ({})",
-                texture.width,
-                texture.height,
-                texture.format.name(),
-                texture.levels,
-                human(texture.data.len() as u64)
-            );
-        }
-        list.push(Edit::Set(texture));
-    }
-    list.extend(edits.removes.iter().map(|r| Edit::Remove(r.clone())));
+    let list = texture_edits(existing.as_ref(), &edits, &import, gta6)?;
     let started = Instant::now();
     let (result, written) = match save {
         Some(file) => {
@@ -235,19 +261,133 @@ pub(crate) fn cmd_edit_textures(
         result.replaced + result.added,
         result.added,
         result.removed,
-        match (openrage_app::textures::gta5_model_ext(path).is_some(), result.in_place) {
-            (true, true) => "written where the model had it",
-            (true, false) => "written into pages added to the model",
+        match (keeps_layout(path), result.in_place) {
+            (true, true) => "written where the file had it",
+            (true, false) => "written into pages added to the file",
             (false, true) => "pixel data replaced in place",
             (false, false) => "dictionary rebuilt",
         }
     );
     if save.is_some() {
         outln!("Saved {} ({}); the game was not changed.", written.display(), human(result.file.len() as u64));
+    } else if !written.is_file() {
+        outln!("The changed copy is gone; the game's own texture is shown again. Undo with `openrage undo`.");
     } else {
         outln!("Written to {} ({:.1}s)", written.display(), started.elapsed().as_secs_f32());
     }
     Ok(())
+}
+
+/// The edits the arguments ask for, in the order: renames, pictures, removals.
+fn texture_edits(
+    existing: Option<&rage_formats::ytd::TextureDictionary>,
+    edits: &TextureEdits<'_>,
+    import: &openrage_app::textures::ImportOptions,
+    gta6: bool,
+) -> Result<Vec<rage_formats::ytd_write::Edit>> {
+    use rage_formats::ytd_write::Edit;
+    let mut list = Vec::new();
+    for r in edits.renames {
+        let (from, to) = r.split_once('=').context("--rename expects old=new")?;
+        eprintln!("note: {}", openrage_app::textures::rename_note(from));
+        list.push(Edit::Rename { from: from.to_owned(), to: to.to_owned() });
+    }
+    for s in edits.sets {
+        let (name, file) = s.split_once('=').context("--set expects name=file")?;
+        let texture = if gta6 {
+            let old = existing.and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
+            openrage_app::gta6::dictionary::texture_from_file(old, name, Path::new(file), import)?
+        } else {
+            openrage_app::textures::texture_for_dictionary(existing, name, Path::new(file), import)?
+        };
+        if !file.to_ascii_lowercase().ends_with(".dds") {
+            print_made(&texture);
+        }
+        list.push(Edit::Set(texture));
+    }
+    if !edits.set_all.is_empty() {
+        let several = openrage_app::textures::edits_from_files(existing, edits.set_all, import, gta6)?;
+        for e in &several.edits {
+            if let Edit::Set(texture) = e {
+                print_made(texture);
+            }
+        }
+        list.extend(several.edits);
+    }
+    list.extend(edits.removes.iter().map(|r| Edit::Remove(r.clone())));
+    Ok(list)
+}
+
+fn print_made(t: &rage_formats::texture::Texture) {
+    outln!(
+        "{}: {}×{} {} with {} mip levels ({})",
+        t.name,
+        t.width,
+        t.height,
+        t.format.name(),
+        t.levels,
+        human(t.data.len() as u64)
+    );
+}
+
+/// Whether the path given to `openrage textures` is one on disk, not one in the game.
+pub(crate) fn is_disk_path(path: &str) -> bool {
+    Path::new(path).is_absolute() || ["./", "../", ".\\", "..\\"].iter().any(|start| path.starts_with(start))
+}
+
+/// `openrage textures` on a file on disk that belongs to no game folder.
+pub(crate) fn cmd_disk_textures(command: Command) -> Result<()> {
+    use openrage_app::textures::{loose, loose_dictionary};
+    let Command::Textures {
+        path,
+        export,
+        png,
+        sets,
+        set_all,
+        renames,
+        removes,
+        save,
+        format,
+        size,
+        mips,
+        srgb,
+        linear,
+    } = command
+    else {
+        bail!("not the textures command");
+    };
+    let path = Path::new(&path);
+    let dict = loose_dictionary(path)?;
+    let edits = TextureEdits { sets: &sets, set_all: &set_all, renames: &renames, removes: &removes };
+    if sets.is_empty() && set_all.is_empty() && renames.is_empty() && removes.is_empty() {
+        return list_and_export(&dict, export.as_deref(), png);
+    }
+    let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
+    let gta6 = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("#td"));
+    let list = texture_edits(Some(&dict), &edits, &pictures.import_options()?, gta6)?;
+    let (result, written) = match &save {
+        Some(file) => {
+            let result = loose::edited(fs::read(path)?, &path.to_string_lossy(), &list)?;
+            fs::write(file, &result.file).with_context(|| format!("writing {}", file.display()))?;
+            (result, file.as_path())
+        }
+        None => (loose::edit_on_disk(path, &list)?, path),
+    };
+    outln!(
+        "{} replaced, {} added, {} removed, {} renamed. Saved {} ({}).",
+        result.replaced,
+        result.added,
+        result.removed,
+        list.iter().filter(|e| matches!(e, rage_formats::ytd_write::Edit::Rename { .. })).count(),
+        written.display(),
+        human(result.file.len() as u64)
+    );
+    Ok(())
+}
+
+/// Whether the textures of this file are changed without laying the file out anew.
+fn keeps_layout(path: &str) -> bool {
+    openrage_app::textures::gta5_model_ext(path).is_some() || openrage_app::textures::is_particles(path)
 }
 
 pub(crate) fn report(applied: &install::Applied, started: Instant) {
@@ -267,6 +407,17 @@ pub(crate) fn report(applied: &install::Applied, started: Instant) {
     );
 }
 
+/// Says what to know about where changes go; gives whether that is the game's own files.
+fn note_write_target(game_dir: &Path) -> bool {
+    let in_game = install::write_target(game_dir) == install::WriteTarget::Game;
+    if in_game {
+        eprintln!("note: writing into the game folder itself (`openrage write-target update` to change that).");
+    } else if let Some(note) = openrage_app::gta4::update_folder_note(game_dir) {
+        eprintln!("note: {note}");
+    }
+    in_game
+}
+
 pub(crate) fn cmd_edit(
     game_dir: &Path,
     path: &str,
@@ -275,12 +426,11 @@ pub(crate) fn cmd_edit(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let started = Instant::now();
-    let in_game = install::write_target(game_dir) == install::WriteTarget::Game;
-    if in_game {
-        eprintln!("note: writing into the game folder itself (`openrage write-target update` to change that).");
-    } else if let Some(note) = openrage_app::gta4::update_folder_note(game_dir) {
-        eprintln!("note: {note}");
+    let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
+    if gta6 {
+        eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
     }
+    let in_game = note_write_target(game_dir);
     // Loose files (not inside an archive) go into the overlay folder.
     if install::split(game_dir, path).is_none() {
         let folder = if in_game { "game" } else { rage_mods::overlay::folder_name(game_dir) };
@@ -299,7 +449,11 @@ pub(crate) fn cmd_edit(
         }
     }
     let applied = install::apply_at(game_dir, keys, path, op, description)?;
-    report(&applied, started);
+    if gta6 {
+        outln!("{description}: {}. Undo with `openrage undo`.", applied.path.display());
+    } else {
+        report(&applied, started);
+    }
     Ok(())
 }
 
@@ -319,281 +473,72 @@ pub(crate) struct ReplaceOptions<'a> {
 pub(crate) fn cmd_replace_model(
     game_dir: &Path,
     vpath: &str,
-    obj: &Path,
+    file: &Path,
     o: ReplaceOptions,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    if super::rdr2_xml::is_drawable_xml(obj) {
-        return super::rdr2_xml::replace_rdr2_drawable_from_xml(game_dir, vpath, obj, &o);
+    use openrage_app::obj::replace;
+    if openrage_app::gta6::geometry::is_model(vpath) {
+        let node = rage_mods::resolve(game_dir, vpath, keys)?.0;
+        return super::gta6::cmd_replace_vertices(game_dir, node, vpath, file, &o);
     }
-    let node = rage_mods::resolve(game_dir, vpath, keys.clone())?.0;
-    if vpath.to_ascii_lowercase().ends_with(".ybn") && matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
-        return super::rdr2_collision::replace_rdr2_collision(game_dir, node, (vpath, obj), &o, keys);
-    }
-    if matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
-        return super::rdr2_model::replace_rdr2_drawable(game_dir, node, vpath, obj, &o, keys);
-    }
-    let (rpf, id) = match node {
-        Node::ArchiveFile(rpf, id) => (rpf, id),
-        Node::Gta4File(a, id) => return gta4_model::replace(game_dir, vpath, &a.read(id)?, obj, &o),
-        _ => bail!("{vpath} is not a file inside an archive"),
+    let out_name = o.out.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+    let request = replace::Request {
+        game_dir,
+        keys: keys.clone(),
+        vpath,
+        file,
+        lods: o.lods,
+        textures: o.textures,
+        shader: o.shader,
+        drawable: o.drawable,
+        collision: o.collision,
+        donor: o.donor,
+        // Red Dead Redemption 2: an earlier run neither limits the shaders nor leaves its meshes in the file.
+        from_original: o.mods && rage_mods::overlay::is_rdr2(game_dir),
+        out_name: out_name.as_deref(),
     };
-    let lower = vpath.to_ascii_lowercase();
-    if lower.ends_with(".ybn") {
-        let template = rpf.read_resource(id)?;
-        let file = with_collision(game_dir, vpath, &template, false, obj, keys.clone())?;
-        return save_model(game_dir, vpath, obj, file, &o, keys);
-    }
-    check_replace_options(&lower, vpath, &o)?;
-    let template = rpf.read_resource(id)?;
-    replace_drawable(game_dir, vpath, obj, &o, &template, keys)
-}
-
-/// Replaces the meshes of a drawable, fragment or drawable dictionary.
-fn replace_drawable(
-    game_dir: &Path,
-    vpath: &str,
-    obj: &Path,
-    o: &ReplaceOptions,
-    template: &rage_resource::Resource,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<()> {
-    use openrage_app::obj;
-    let (levels, textures) = read_levels(obj, o)?;
-    // Vehicles: parts named like bones (`door_dside_f`, `bonnet`) move with them,
-    // parts named after the wheel (`wheel_lf`) replace its model.
-    // Drawable dictionaries: parts named after a drawable go to it.
-    let options = obj::ImportOptions { shader: o.shader, drawable: o.drawable };
-    let imported = obj::import(template, vpath, levels, &textures, options, || {
-        obj::find_texture_donor(game_dir, vpath, keys.clone())
-    })?;
-    let back = report_import(&imported)?;
-    let file = imported.file;
-    let file = match o.collision {
-        Some(col) => with_collision(game_dir, vpath, &back, true, col, keys.clone())?,
-        None => file,
-    };
-    save_model(game_dir, vpath, obj, file, o, keys)
-}
-
-/// Most further detail levels (`--lod`) a model takes.
-const MAX_FURTHER_LODS: usize = 3;
-
-/// Side of the texture made for a material that only has a colour.
-const COLOUR_TEXTURE_SIDE: u32 = 4;
-
-fn check_replace_options(lower: &str, vpath: &str, o: &ReplaceOptions) -> Result<()> {
-    if o.collision.is_some() && !lower.ends_with(".ydr") {
-        bail!("--collision is for drawables (.ydr); vehicles and other fragments keep theirs");
-    }
-    if !lower.ends_with(".ydr") && !lower.ends_with(".yft") && !lower.ends_with(".ydd") {
-        bail!("{vpath} is not a drawable (.ydr), fragment (.yft) or drawable dictionary (.ydd)");
-    }
-    if o.lods.len() > MAX_FURTHER_LODS {
-        bail!("at most three further detail levels (--lod)");
-    }
-    Ok(())
-}
-
-type Textures = std::collections::HashMap<String, rage_formats::texture::Texture>;
-
-/// Every level's OBJ, and the textures their materials name.
-fn read_levels(obj: &Path, o: &ReplaceOptions) -> Result<(Vec<Vec<openrage_app::obj::ObjMesh>>, Textures)> {
-    let mut files = vec![obj.to_path_buf()];
-    files.extend(o.lods.iter().cloned());
-    let mut levels = Vec::new();
-    let mut textures = Textures::new();
-    for f in &files {
-        let text = fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
-        if o.textures {
-            read_material_textures(&text, f, &mut textures)?;
-        }
-        levels.push(openrage_app::obj::read(&text).with_context(|| format!("reading {}", f.display()))?);
-    }
-    Ok((levels, textures))
-}
-
-fn read_material_textures(text: &str, obj_file: &Path, textures: &mut Textures) -> Result<()> {
-    let dir = obj_file.parent().unwrap_or(Path::new("."));
-    for (material, mtl) in openrage_app::obj::materials(text, dir) {
-        if textures.contains_key(&material) {
-            continue;
-        }
-        if let Some(texture) = material_texture(&material, mtl)? {
-            textures.insert(material, texture);
-        }
-    }
-    Ok(())
-}
-
-/// The texture of an OBJ material: its picture, or a small one of its colour.
-fn material_texture(
-    material: &str,
-    mtl: openrage_app::obj::MtlMaterial,
-) -> Result<Option<rage_formats::texture::Texture>> {
-    use openrage_app::obj;
-    use rage_formats::ydr_write;
-    let texture = match (mtl.texture, mtl.colour) {
-        (Some(png), _) => {
-            let name = obj::texture_name(&png.file_stem().unwrap_or_default().to_string_lossy());
-            let (w, h, rgba) = obj::read_png(&png).with_context(|| format!("texture of material {material}"))?;
-            ydr_write::texture_from_rgba(&name, w, h, &rgba)?
-        }
-        // Only a colour: a small texture of that colour.
-        (None, Some(c)) => {
-            let px = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-            let pixels = (COLOUR_TEXTURE_SIDE * COLOUR_TEXTURE_SIDE) as usize;
-            let rgba: Vec<u8> = (0..pixels).flat_map(|_| [px[0], px[1], px[2], 255]).collect();
-            let name = format!("{}_colour", obj::texture_name(material));
-            ydr_write::texture_from_rgba(&name, COLOUR_TEXTURE_SIDE, COLOUR_TEXTURE_SIDE, &rgba)?
-        }
-        (None, None) => return Ok(None),
-    };
-    Ok(Some(texture))
-}
-
-/// Reports what the import did; returns the written model read back.
-fn report_import(imported: &openrage_app::obj::Imported) -> Result<rage_resource::Resource> {
-    let several = imported.targets.len() > 1;
-    print_imported(&imported.targets, &imported.unplaced, several);
-    let back = rage_resource::Resource::from_rsc7(&imported.file)?;
-    print_closest_levels(&back, &imported.targets, several)?;
-    outln!("{} detail level(s), {}", imported.levels, human(imported.file.len() as u64));
-    Ok(back)
-}
-
-fn print_imported(targets: &[openrage_app::obj::Target], unplaced: &[String], several: bool) {
-    for t in targets {
-        print_target(t, several);
-    }
-    if !unplaced.is_empty() {
-        outln!("left out (named after no drawable; --drawable picks one for them): {}", unplaced.join(", "));
-    }
-}
-
-fn print_target(t: &openrage_app::obj::Target, several: bool) {
-    use rage_formats::ydr_write;
-    if t.materials.is_empty() {
-        return;
-    }
-    let place = match t.place {
-        _ if !several => String::new(),
-        ydr_write::Place::Main => "body: ".to_owned(),
-        ydr_write::Place::Child(_) => format!("{} (own model): ", t.names.join(", ")),
-        ydr_write::Place::Entry(_) => format!("{}: ", t.names.join(", ")),
-    };
-    print_materials(t, &place);
-    if !t.textures_kept.is_empty() {
-        outln!("{place}kept the shader's own texture (it takes no other): {}", t.textures_kept.join(", "));
-    }
-    if let Some(bones) = t.bones() {
-        print_bones(bones);
-    }
-    if matches!(t.place, ydr_write::Place::Child(_)) {
-        outln!("parts {} → the model of {}", t.parts.join(", "), t.names.join(", "));
-    }
-    if t.has_weights() {
-        outln!("{place}bone weights from the nearest vertex of the original mesh");
-    }
-}
-
-fn print_materials(t: &openrage_app::obj::Target, place: &str) {
-    for (material, m) in &t.materials {
-        let texture =
-            m.texture.as_ref().map(|t| format!(", texture {} ({}×{})", t.name, t.width, t.height)).unwrap_or_default();
-        outln!("{place}material {material:<24} → shader {}{texture}", m.shader);
-    }
-}
-
-fn print_bones(bones: &openrage_app::obj::Bones) {
-    for (part, bone) in &bones.matched {
-        outln!("part {part:<28} → bone {bone}");
-    }
-    if !bones.unmatched.is_empty() {
-        outln!("parts on the body ({}): {}", bones.body_name(), bones.unmatched.join(", "));
-    }
-    if !bones.left_out.is_empty() {
-        outln!("left out (the game draws the wheel's own model there): {}", bones.left_out.join(", "));
-    }
-}
-
-/// Reads the written model back and reports the closest level of each target.
-fn print_closest_levels(
-    back: &rage_resource::Resource,
-    targets: &[openrage_app::obj::Target],
-    several: bool,
-) -> Result<()> {
-    for t in targets.iter().filter(|t| !t.materials.is_empty()) {
-        let check = rage_formats::ydr_write::read_at(back, t.place)?;
-        let vertices: usize = check.meshes.iter().map(|m| m.positions.len()).sum();
-        let triangles: usize = check.meshes.iter().map(|m| m.indices.len() / 3).sum();
-        let what =
-            if several { format!("{}: ", t.names.first().map_or("body", String::as_str)) } else { String::new() };
-        outln!("{what}closest level: {} meshes, {vertices} vertices, {triangles} triangles", check.meshes.len());
-    }
-    Ok(())
-}
-
-/// `file` (the model built from `obj`) to `--out` and/or the mods folder.
-fn save_model(
-    game_dir: &Path,
-    vpath: &str,
-    obj: &Path,
-    file: Vec<u8>,
-    o: &ReplaceOptions,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<()> {
+    let done = replace::build(&request)?;
+    done.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    done.lines.iter().for_each(|l| outln!("{l}"));
     if let Some(out) = o.out {
-        fs::write(out, &file).with_context(|| format!("writing {}", out.display()))?;
-        outln!("Saved {}", out.display());
+        save_files(game_dir, &done, vpath, out)?;
     }
     if o.mods {
-        let name = obj.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        cmd_edit(game_dir, vpath, Op::Set(file), &format!("Replaced the meshes of {vpath} with {name}"), keys)?;
+        let started = Instant::now();
+        note_write_target(game_dir);
+        let (written, created) = done.install(game_dir, keys, vpath, file)?;
+        if created {
+            outln!("Copied the archive into the overlay folder first (mods; GTA IV: update; RDR2: lml/replace).");
+        }
+        let paths = written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(" and ");
+        outln!("Written to {paths} ({:.2}s). Undo with `openrage undo`.", started.elapsed().as_secs_f32());
     }
     Ok(())
 }
 
-/// `res` (a `.ybn`, or a `.ydr` with `ydr`) with its collision built from
-/// the OBJ file `col`.
-fn with_collision(
-    game_dir: &Path,
-    vpath: &str,
-    res: &rage_resource::Resource,
-    ydr: bool,
-    col: &Path,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<Vec<u8>> {
-    use rage_formats::ybn_write;
-    let text = fs::read_to_string(col).with_context(|| format!("reading {}", col.display()))?;
-    let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", col.display()))?;
-    let names = openrage_app::models::collision_material_names(game_dir, keys.clone());
-    let (mesh, matched) = openrage_app::obj::collision_mesh(&meshes, names);
-    for (material, name) in &matched {
-        match name {
-            Some(n) => outln!("collision material {material:<20} → {n}"),
-            None => outln!("collision material {material:<20} → the original's first (no such collision material)"),
-        }
+/// Saves the model as `out`, and the dictionary with its new textures (GTA IV) next to it.
+fn save_files(game_dir: &Path, done: &openrage_app::obj::replace::Replacement, vpath: &str, out: &Path) -> Result<()> {
+    for (i, (path, data)) in done.changes(game_dir, vpath)?.into_iter().enumerate() {
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let to = if i == 0 { out.to_path_buf() } else { out.with_file_name(name) };
+        fs::write(&to, &data).with_context(|| format!("writing {}", to.display()))?;
+        let what = if i == 0 { "" } else { ": the texture dictionary with the new textures, which the model needs" };
+        outln!("Saved {} ({}){what}", to.display(), human(data.len() as u64));
     }
-    let donor = (!ybn_write::can_donate(res, ydr))
-        .then(|| openrage_app::obj::find_collision_donor(game_dir, vpath, keys))
-        .flatten();
-    let file = ybn_write::replace_collision(res, ydr, &mesh, donor.as_ref().map(|(r, y)| (r, *y)))?;
-    let back = rage_resource::Resource::from_rsc7(&file)?;
-    let at = ybn_write::collision_of(&back, ydr)?;
-    for b in ybn_write::bvh_bounds(&back, at) {
-        ybn_write::check_bvh(&back, b).context("the written collision")?;
-    }
-    let (_, stats) = rage_formats::ybn::parse_at(&back, at).context("the written collision does not read back")?;
-    outln!("collision: {} triangles, {} vertices", stats.triangles, stats.vertices);
-    Ok(file)
+    Ok(())
 }
 
 pub(crate) fn cmd_put(game_dir: &Path, file: &Path, target: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let data = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     let name = file.file_name().context("file has no name")?.to_string_lossy();
     let target = if target.ends_with('/') { format!("{target}{name}") } else { target.to_owned() };
-    cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)
+    let (target, data) = openrage_app::reimport::read_file(game_dir, keys.clone(), &target, file)?;
+    cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)?;
+    let game = openrage_app::batch::game_of(game_dir);
+    for warning in openrage_app::rdr2::light_check::of_file(game, &target, file) {
+        eprintln!("warning: {warning}");
+    }
+    Ok(())
 }
 
 pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
@@ -617,7 +562,6 @@ pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<Gta
 }
 
 pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
-    use openrage_app::journal::Kind;
     let entries = match rage_mods::mods_dir(game_dir) {
         Some(mods) => openrage_app::journal::Journal::new(&mods).entries()?,
         None if json() => Vec::new(),
@@ -631,7 +575,7 @@ pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
     }
     let mut out = Rows::start();
     for e in entries {
-        let in_game = matches!(e.kind, Kind::Edited { in_game: true, .. } | Kind::FileWritten { in_game: true, .. });
+        let in_game = e.kind.in_game();
         let place = if in_game { " (game folder)" } else { "" };
         out.row(
             || format!("#{:<4} {}{place}  {}", e.id, e.archive, e.description),
@@ -750,35 +694,24 @@ pub(crate) fn cmd_import_text(
     out: Option<&Path>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use openrage_app::gta4::TextForm;
-    use openrage_app::texttable::{self, Kind};
-    let table = Kind::of(path);
-    let form = TextForm::of(path);
-    if table.is_none() && form.is_none() {
-        bail!(
-            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
-             animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)"
-        );
-    }
+    let kind = openrage_app::textfile::TextFile::of(path, true).context(
+        "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
+         animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv), \
+         GTA V path nodes (.ynd) and navigation meshes (.ynv), and GTA VI height map and mask tiles (.#hdat, .#msk), \
+         animation filters (.#fd) and joint limits (.#jd)",
+    )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
+        Node::Rpf9File(rpf, i) => {
+            super::view::register_names(game_dir);
+            openrage_app::rpf9::file(&rpf, i)?
+        }
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };
-    let changed = match (table, form) {
-        (Some(kind), _) => {
-            let data = texttable::from_text(kind, &text).with_context(|| format!("reading {}", file.display()))?;
-            // The original may be laid out differently: what counts is what it says.
-            let same = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
-            (!same).then_some(data)
-        }
-        (None, Some(form)) => {
-            form.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?
-        }
-        (None, None) => None,
-    };
+    let changed = kind.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?;
     let Some(data) = changed else {
         outln!("No changes.");
         return Ok(());

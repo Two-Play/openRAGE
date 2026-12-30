@@ -27,15 +27,20 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
 
+use rage_core::content;
 use rage_core::hash::joaat;
+use rayon::prelude::*;
 
 use crate::RpfError;
 
 pub(crate) const MAGIC: u32 = 0x5250_4638;
 pub(crate) const HEADER_LEN: u64 = 16;
 pub(crate) const SIGNATURE_LEN: u64 = 256;
+/// How much of a file one Oodle block holds: each is packed by itself.
+const PACKED_BLOCK: u64 = 0x40000;
 pub(crate) const ENTRY_LEN: usize = 24;
 /// `RSC8`: the start of a resource as stored in an archive, and of a
 /// resource saved as a file of its own.
@@ -257,16 +262,35 @@ impl Entry {
         }
     }
 
+    /// Size of a resource's virtual pages, which come first.
+    pub fn virtual_len(&self) -> usize {
+        (self.size_or_flags & 0xFFFF_FFF0) as usize
+    }
+
     /// Resource version, from the low nibbles of the two flags.
     pub fn resource_version(&self) -> Option<u32> {
         self.is_resource.then_some(((self.size_or_flags as u32 & 0xF) << 4) | ((self.size_or_flags >> 32) as u32 & 0xF))
     }
 
-    /// The entry's name: its path when known, else `hash/XXXXXXXX.ext`.
+    /// The entry's name: its path when known, else `hash/XXXXXXXX.ext`. Some name tables leave out the extension that
+    /// the entry has.
     pub fn display_name(&self, platform: char) -> String {
-        if let Some(p) = &self.path {
-            return p.clone();
+        let Some(path) = &self.path else { return self.unnamed(platform) };
+        match extension(self.ext_id, platform) {
+            Some(ext) if !path.rsplit_once('.').is_some_and(|(_, own)| own.eq_ignore_ascii_case(&ext)) => {
+                format!("{path}.{ext}")
+            }
+            _ => path.clone(),
         }
+    }
+
+    /// Whether neither a name nor the entry itself says what the file is.
+    fn is_of_unknown_type(&self) -> bool {
+        self.path.is_none() && self.ext_id == 0xFF && !self.is_resource
+    }
+
+    /// What it is called while its path is not known.
+    fn unnamed(&self, platform: char) -> String {
         match extension(self.ext_id, platform) {
             Some(ext) => format!("hash/{:08X}.{ext}", self.hash),
             None => format!("hash/{:08X}", self.hash),
@@ -356,6 +380,28 @@ pub struct Rpf8 {
     names: Option<Arc<crate::rpf8::names::NameIndex>>,
     /// 0 for a file on disk, 1 for an archive inside it, and so on.
     depth: u8,
+    /// When the file was written that the archive lies in.
+    written: Option<SystemTime>,
+}
+
+/// An entry of an archive as it was at a time: the file and when it was written, and the offset and size of its data.
+type Place = (PathBuf, Option<SystemTime>, u64, u64);
+
+/// What the contents of an entry say about it.
+#[derive(Clone, Default)]
+struct Told {
+    extension: Option<&'static str>,
+    /// Its path, if its hash proves it.
+    path: Option<String>,
+}
+
+/// Where the game keeps the presets of its shaders, each named after its shader.
+const PRESETS: &str = "common/shaders/db/";
+
+/// What the contents of entries said. An archive is opened anew for nearly everything.
+fn known_contents() -> &'static Mutex<HashMap<Place, Told>> {
+    static KNOWN: OnceLock<Mutex<HashMap<Place, Told>>> = OnceLock::new();
+    KNOWN.get_or_init(Default::default)
 }
 
 impl Rpf8 {
@@ -387,12 +433,26 @@ impl Rpf8 {
             return Err(RpfError::NotFound(format!("{name} is not a resource")));
         };
         let mut pages = self.read(entry)?;
-        let virtual_len = (entry.size_or_flags & 0xFFFF_FFF0) as usize;
+        let virtual_len = entry.virtual_len();
         if pages.len() < virtual_len {
             return Err(RpfError::BadResource { path: name, reason: "shorter than its virtual pages".into() });
         }
         let graphics = pages.split_off(virtual_len);
         Ok(rage_resource::Resource { version, system: pages, graphics })
+    }
+
+    /// The virtual pages of a resource entry, without its physical pages (`graphics` stays empty): names, hashes and
+    /// lists. The pixels and vertices, most of the file, are neither read nor unpacked.
+    pub fn read_system(&self, entry: &Entry) -> Result<rage_resource::Resource, RpfError> {
+        let name = format!("{}/{}", self.display, entry.display_name(self.header.platform));
+        let Some(version) = entry.resource_version() else {
+            return Err(RpfError::NotFound(format!("{name} is not a resource")));
+        };
+        let system = self.read_start(entry, entry.virtual_len())?;
+        if system.len() < entry.virtual_len() {
+            return Err(RpfError::BadResource { path: name, reason: "shorter than its virtual pages".into() });
+        }
+        Ok(rage_resource::Resource { version, system, graphics: Vec::new() })
     }
 
     /// Whether a file starts with the RPF8 magic.
@@ -401,15 +461,36 @@ impl Rpf8 {
         File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && Header::parse(&head).is_some()
     }
 
-    /// The display name of entry `i`: its path when known, else `hash/XXXXXXXX.ext`.
+    /// The display name of entry `i`: its path when known, else `hash/XXXXXXXX.ext`. Where the archive has no
+    /// extension for it either, the contents say it ([`content::extension`]), if they are certain.
     pub fn entry_name(&self, i: usize) -> String {
         let Some(e) = self.entries.as_ref().and_then(|e| e.get(i)) else { return String::new() };
         // The audio archives' files have no extension of their own (their
         // hash covers the whole path): they are audio containers.
-        if e.path.is_none() && e.ext_id == 0xFF && !e.is_resource && self.is_audio_archive() {
-            return format!("hash/{:08X}.awc", e.hash);
+        if e.is_of_unknown_type() {
+            let extension = if self.is_audio_archive() { Some("awc") } else { self.told_by_content(e).extension };
+            if let Some(extension) = extension {
+                return format!("hash/{:08X}.{extension}", e.hash);
+            }
         }
         e.display_name(self.header.platform)
+    }
+
+    /// What the start of an entry's data says about it.
+    fn told_by_content(&self, e: &Entry) -> Told {
+        let place = (self.path.clone(), self.written, self.base + e.offset, e.size_on_disk);
+        let known = || known_contents().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known().get(&place) {
+            return found.clone();
+        }
+        // (An error may be gone the next time: keys can be set up later.)
+        let Ok(start) = self.read_start(e, content::LOOKED_AT) else { return Told::default() };
+        // Archives have an extension of their own; the reader goes by that.
+        let extension = content::extension(&start).filter(|extension| *extension != "rpf");
+        let path = content::preset_shader(&start).map(|shader| format!("{PRESETS}{}.sps", shader.to_ascii_lowercase()));
+        let found = Told { extension, path: path.filter(|path| joaat(path) == e.hash) };
+        known().insert(place, found.clone());
+        found
     }
 
     /// Whether this is one of the game's sound archives (`x64/audio/…`).
@@ -418,19 +499,44 @@ impl Rpf8 {
         path.contains("/x64/audio/")
     }
 
-    /// The entry at a path (case-insensitive).
+    /// The entry at a path (case-insensitive), whether its name is known or not: a full path leads to its file by its
+    /// hash, and one kept as `hash/…` still does when the name has become known.
     pub fn find(&self, path: &str) -> Option<usize> {
         let entries = self.entries.as_ref()?;
-        (0..entries.len()).find(|&i| self.entry_name(i).eq_ignore_ascii_case(path))
+        let platform = self.header.platform;
+        if let Some(name) = path.get(..5).filter(|p| p.eq_ignore_ascii_case("hash/")).map(|_| &path[5..]) {
+            // With the extension its contents give it, or gave it before it was changed, or without one.
+            let (stem, extension) = name.split_once('.').map_or((name, None), |(stem, ext)| (stem, Some(ext)));
+            let hash = u32::from_str_radix(stem, 16).ok().filter(|_| stem.len() == 8);
+            let id = extension.map_or(0xFF, |ext| extension_id(&ext.to_ascii_lowercase(), platform).unwrap_or(0xFF));
+            let of = |id: u8| entries.iter().position(|e| Some(e.hash) == hash && e.ext_id == id);
+            let named = || entries.iter().position(|e| e.path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(path)));
+            return of(id).or_else(|| of(0xFF)).or_else(named);
+        }
+        // (The name table may have it without its extension.)
+        let named = |e: &Entry| {
+            let own = e.path.as_deref();
+            own.is_some_and(|p| p.eq_ignore_ascii_case(path) || e.display_name(platform).eq_ignore_ascii_case(path))
+        };
+        entries.iter().position(named).or_else(|| {
+            let (hash, ext) = path_hash(path, platform);
+            entries.iter().position(|e| e.hash == hash && e.ext_id == ext)
+        })
+    }
+
+    /// The path of entry `i` as it is shown now, from one (`vpath`, through the archives) that led to it: a place
+    /// kept under its hash gets the name the file has by now, and the other way round.
+    pub fn shown_path(&self, vpath: &str, i: usize) -> String {
+        let starts = std::iter::once(0).chain(vpath.match_indices('/').map(|(at, _)| at + 1));
+        let inside = starts.into_iter().find(|&at| self.find(&vpath[at..]) == Some(i));
+        inside.map_or_else(|| vpath.to_owned(), |at| format!("{}{}", &vpath[..at], self.entry_name(i)))
     }
 
     /// Whether `dir` is a folder: some entry's path starts with it. RPF8 has no
     /// directories of its own; they come from the entries' paths.
     pub fn is_dir(&self, dir: &str) -> bool {
         let prefix = format!("{}/", dir.to_ascii_lowercase());
-        dir.is_empty()
-            || (0..self.entries.as_ref().map_or(0, Vec::len))
-                .any(|i| self.entry_name(i).to_ascii_lowercase().starts_with(&prefix))
+        dir.is_empty() || self.entries.iter().flatten().any(|e| self.is_below(e, &prefix))
     }
 
     /// The folders and files directly in `dir` ("" for the top): folder names,
@@ -439,8 +545,8 @@ impl Rpf8 {
         let prefix = if dir.is_empty() { String::new() } else { format!("{}/", dir.to_ascii_lowercase()) };
         let mut dirs: Vec<String> = Vec::new();
         let mut files = Vec::new();
-        for i in 0..self.entries.as_ref().map_or(0, Vec::len) {
-            let name = self.entry_name(i);
+        for (i, entry) in self.entries.iter().flatten().enumerate() {
+            let name = entry.display_name(self.header.platform);
             let Some(rest) = name.to_ascii_lowercase().strip_prefix(&prefix).map(str::to_owned) else { continue };
             match rest.split_once('/') {
                 Some((first, _)) => {
@@ -453,8 +559,16 @@ impl Rpf8 {
             }
         }
         dirs.sort();
-        files.sort_by_key(|&i| self.entry_name(i).to_ascii_lowercase());
-        (dirs, files)
+        // (Their names may take a look into each of them.)
+        let mut named: Vec<(String, usize)> =
+            files.into_par_iter().map(|i| (self.entry_name(i).to_ascii_lowercase(), i)).collect();
+        named.sort();
+        (dirs, named.into_iter().map(|(_, i)| i).collect())
+    }
+
+    /// Whether an entry is in the folder `prefix` (in small letters, with its slash).
+    fn is_below(&self, entry: &Entry, prefix: &str) -> bool {
+        entry.display_name(self.header.platform).to_ascii_lowercase().starts_with(prefix)
     }
 
     /// Opens an archive, decrypting its entry table when the keys have the one it needs.
@@ -488,12 +602,27 @@ impl Rpf8 {
     }
 
     /// Names entries that the archive's own name table left unnamed; nested
-    /// archives opened afterwards get the names too.
+    /// archives opened afterwards get the names too. A shader preset has its
+    /// name in its contents.
     pub fn set_names(&mut self, names: Arc<crate::rpf8::names::NameIndex>) {
         let platform = self.header.platform;
+        let audio = self.is_audio_archive();
         if let Some(entries) = &mut self.entries {
             for e in entries.iter_mut().filter(|e| e.path.is_none()) {
-                e.path = names.name_for(e, platform);
+                // (A name of something else than the audio containers there are is a chance match.)
+                let fits = |n: &String| !audio || e.ext_id != 0xFF || n.ends_with(".awc") || names.is_given(e.hash);
+                e.path = names.name_for(e, platform).filter(fits);
+            }
+        }
+        if !audio {
+            let entries = self.entries.as_deref().unwrap_or_default().par_iter().enumerate();
+            let unknown = entries.filter(|(_, e)| e.is_of_unknown_type());
+            let told: Vec<(usize, String)> =
+                unknown.filter_map(|(i, e)| Some((i, self.told_by_content(e).path?))).collect();
+            for (i, path) in told {
+                if let Some(e) = self.entries.as_mut().and_then(|entries| entries.get_mut(i)) {
+                    e.path = Some(path);
+                }
             }
         }
         self.names = Some(names);
@@ -507,6 +636,7 @@ impl Rpf8 {
         keys: Option<Arc<Rdr2Keys>>,
     ) -> Result<Rpf8, RpfError> {
         let mut f = File::open(path)?;
+        let written = f.metadata()?.modified().ok();
         let header = read_header(&mut f, base, &name)?;
         let table_end = HEADER_LEN + SIGNATURE_LEN + u64::from(header.entry_count) * ENTRY_LEN as u64;
         if table_end > size || u64::from(header.names_length) > size {
@@ -519,7 +649,18 @@ impl Rpf8 {
             let src = TableSource { base, size, name: &name, header: &header };
             Some(src.read_entries(&mut f, table_key.zip(keys.as_deref()))?)
         };
-        Ok(Rpf8 { path: path.to_path_buf(), base, display: name, header, size, entries, keys, names: None, depth: 0 })
+        Ok(Rpf8 {
+            path: path.to_path_buf(),
+            base,
+            display: name,
+            header,
+            size,
+            entries,
+            keys,
+            names: None,
+            depth: 0,
+            written,
+        })
     }
 
     pub fn header(&self) -> Header {
@@ -571,6 +712,11 @@ impl Rpf8 {
         Ok(data)
     }
 
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` if they cannot be read.
+    pub fn stored_sample(&self, entry: &Entry) -> Option<Vec<u8>> {
+        crate::sample::of_file(&File::open(&self.path).ok()?, self.base + entry.offset, entry.size_on_disk)
+    }
+
     /// The archive's own name table (the last `names length` bytes) as stored.
     pub fn read_name_table(&self) -> Result<Vec<u8>, RpfError> {
         let len = u64::from(self.header.names_length);
@@ -607,9 +753,29 @@ impl Rpf8 {
     /// Resources come without their 16-byte on-disk prefix: virtual pages,
     /// then physical pages.
     pub fn read(&self, entry: &Entry) -> Result<Vec<u8>, RpfError> {
+        self.unpack(entry, u64::MAX, entry.size())
+    }
+
+    /// The first `len` bytes of what [`Rpf8::read`] gives (all of it, if it is shorter), read and unpacked without
+    /// most of the rest.
+    pub fn read_start(&self, entry: &Entry, len: usize) -> Result<Vec<u8>, RpfError> {
+        // Whole blocks: Oodle packs each by itself.
+        let unpacked = (len as u64).div_ceil(PACKED_BLOCK) * PACKED_BLOCK;
+        let mut data = if unpacked < entry.size() {
+            // Packed data is at most a few bytes a block longer than what it holds.
+            self.unpack(entry, unpacked + unpacked / 64, unpacked)?
+        } else {
+            self.read(entry)?
+        };
+        data.truncate(len);
+        Ok(data)
+    }
+
+    /// The first `expected` bytes of an entry's data, unpacked from the first `stored` bytes of it.
+    fn unpack(&self, entry: &Entry, stored: u64, expected: u64) -> Result<Vec<u8>, RpfError> {
         let name = entry.display_name(self.header.platform);
         let key = self.entry_key(entry, &name)?;
-        let mut data = self.read_decrypted(entry, key)?;
+        let mut data = self.read_decrypted(entry, key, stored)?;
         match entry.compression {
             Compression::None => {
                 if !entry.is_resource {
@@ -617,8 +783,8 @@ impl Rpf8 {
                 }
                 Ok(data)
             }
-            Compression::Deflate => self.inflate(entry, name, &data),
-            Compression::Oodle => self.oodle(entry, name, &data),
+            Compression::Deflate => self.inflate(expected, name, &data),
+            Compression::Oodle => self.oodle(expected, name, &data),
             Compression::Unknown(n) => {
                 Err(self.inflate_error(name, std::io::Error::other(format!("unknown compression {n}"))))
             }
@@ -643,39 +809,45 @@ impl Rpf8 {
         Ok(Some((k, key)))
     }
 
-    /// The entry's bytes as stored, decrypted but not decompressed (resources without their prefix).
-    fn read_decrypted(&self, entry: &Entry, key: Option<(&Rdr2Keys, &rage_tfit2::Key)>) -> Result<Vec<u8>, RpfError> {
-        let mut f = File::open(&self.path)?;
-        f.seek(SeekFrom::Start(self.base + entry.offset))?;
-        let mut data = vec![0u8; entry.size_on_disk as usize];
-        f.read_exact(&mut data)?;
+    /// The first `most` of the entry's bytes as stored, decrypted but not decompressed (resources without their
+    /// prefix).
+    fn read_decrypted(
+        &self,
+        entry: &Entry,
+        key: Option<(&Rdr2Keys, &rage_tfit2::Key)>,
+        most: u64,
+    ) -> Result<Vec<u8>, RpfError> {
+        let mut size = entry.size_on_disk;
         // Unverified on real data: Swage places the signature at the end.
-        if entry.signed && data.len() >= SIGNATURE_LEN as usize {
-            data.truncate(data.len() - SIGNATURE_LEN as usize);
+        if entry.signed && size >= SIGNATURE_LEN {
+            size -= SIGNATURE_LEN;
         }
-        if entry.is_resource && data.len() >= 16 {
-            data.drain(..16);
-        }
+        let prefix = if entry.is_resource { 16 } else { 0 };
+        let skipped = if size >= prefix { prefix } else { 0 };
+        size -= skipped;
+        let mut f = File::open(&self.path)?;
+        f.seek(SeekFrom::Start(self.base + entry.offset + skipped))?;
+        let mut data = vec![0u8; size.min(most) as usize];
+        f.read_exact(&mut data)?;
         if let Some((k, key)) = key {
             let compressed = entry.compression != Compression::None;
             let chunk = rage_tfit2::chunk_size(entry.is_resource, compressed, entry.size());
-            let prefix = if entry.is_resource { 16 } else { 0 };
-            rage_tfit2::decrypt_file(&k.context, key, k.iv, entry.encryption_config, chunk, prefix, &mut data);
+            let ranges = rage_tfit2::strided_ranges(entry.encryption_config, size, chunk, prefix);
+            rage_tfit2::decrypt_start(&k.context, key, k.iv, &ranges, &mut data);
         }
         Ok(data)
     }
 
-    fn inflate(&self, entry: &Entry, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
+    fn inflate(&self, expected: u64, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
         let mut out = Vec::new();
         flate2::read::DeflateDecoder::new(data)
-            .take(entry.size().min(crate::MAX_UNPACKED))
+            .take(expected.min(crate::MAX_UNPACKED))
             .read_to_end(&mut out)
             .map_err(|source| self.inflate_error(name, source))?;
         Ok(out)
     }
 
-    fn oodle(&self, entry: &Entry, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
-        let expected = entry.size();
+    fn oodle(&self, expected: u64, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
         if expected > crate::MAX_UNPACKED {
             let source = std::io::Error::other(format!("implausible unpacked size {expected}"));
             return Err(self.inflate_error(name, source));

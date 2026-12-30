@@ -41,3 +41,5 @@ winresource = "0.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
+# Tells a window in a test which color scheme the system has.
+i-slint-core = { version = "=1.19.1", default-features = false }

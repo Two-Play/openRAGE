@@ -65,14 +65,6 @@ fn tone() -> Pcm {
     Pcm { sample_rate: 22050, channels: 1, samples: (0..22050).map(|i| ((i % 100) * 300 - 15000) as i16).collect() }
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn a_dropped_wav_replaces_the_sound_in_the_mods_folder() {
     let s = game_folder();
@@ -362,13 +354,16 @@ fn a_locked_container_says_why_and_starts_nothing() {
 }
 
 #[test]
-fn only_gta_v_containers_can_be_changed() {
+fn what_can_be_changed_depends_on_the_game() {
     let s = game_folder();
     let awc = Awc::parse(awc_bytes(), None).expect("awc");
     assert_eq!(locked(&awc, Some(&game_path(&s))), None);
     s.write("rdr2/RDR2.exe", b"");
-    assert_eq!(locked(&awc, Some(&s.path().join("rdr2"))), Some(Locked::OtherGame));
+    let rdr2 = locked(&awc, Some(&s.path().join("rdr2")));
+    assert_eq!((rdr2, Locked::code(rdr2)), (Some(Locked::Rdr2), 4));
+    assert!(Locked::can_replace(rdr2), "but nothing is added or deleted");
     assert_eq!(Locked::code(Some(Locked::OtherGame)), 2);
+    assert!(!Locked::can_replace(Some(Locked::OtherGame)));
 }
 
 #[test]

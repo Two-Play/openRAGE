@@ -115,10 +115,12 @@ fn text_writes_the_oxt_form_to_a_file() {
 fn text_of_a_file_that_is_no_text_table_fails() {
     let s = Sandbox::with_game();
     let out = s.run(&["text", "common.rpf/data/hello.txt"]).failure();
-    assert_eq!(
-        out.stderr,
-        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)\n"
-    );
+    let known = [
+        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), ",
+        "streaming lists (.srl) or audio configurations (.dat11 to .dat16), ",
+        "GTA V path nodes (.ynd) or navigation meshes (.ynv), nor another file with an XML form (.yvr, .ywr",
+    ];
+    assert!(known.iter().all(|part| out.stderr.contains(part)), "{}", out.stderr);
 }
 
 #[test]
@@ -168,7 +170,7 @@ fn textures_of_a_file_without_textures_fails() {
 fn model_of_a_texture_dictionary_is_refused() {
     let s = Sandbox::with_game();
     let out = s.run(&["model", "common.rpf/textures/test.ytd"]).failure();
-    assert_eq!(out.stderr, "error: test.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ynd, .yvr, .ywr)\n");
+    assert_eq!(out.stderr, "error: test.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ybd, .ynd, .yvr, .ywr)\n");
 }
 
 #[test]
@@ -186,11 +188,14 @@ fn particles_of_a_plain_file_is_refused() {
 }
 
 #[test]
-fn xml_refuses_the_collision_of_another_game() {
+fn xml_refuses_the_model_of_another_game() {
     let s = Sandbox::with_game();
     let mut w = rage_rpf::ArchiveWriter::new();
+    w.add_file("a.ydr", b"model".to_vec()).unwrap();
     w.add_file("a.ybn", b"collision".to_vec()).unwrap();
     write(&s.game.join("maps.rpf"), &w.build().unwrap());
     let out = s.run(&["xml", "maps.rpf/a.ybn"]).failure();
-    assert_eq!(out.stderr, "error: maps.rpf/a.ybn: only Red Dead Redemption 2 collisions can be written as XML\n");
+    assert!(out.stderr.contains("a.ybn is not a resource"), "{}", out.stderr);
+    let out = s.run(&["xml", "maps.rpf/a.ydr"]).failure();
+    assert_eq!(out.stderr, "error: maps.rpf/a.ydr: only files of Red Dead Redemption 2 can be written as this XML\n");
 }

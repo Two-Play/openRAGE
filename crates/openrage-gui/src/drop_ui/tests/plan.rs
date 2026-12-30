@@ -97,6 +97,8 @@ fn rdr2_has_no_overlay_for_loose_files() {
     let o = offer(&rdr2, &folder("x64", false), "lml/replace/x64");
     assert_eq!(o.here.target, to_folder(LooseRoot::Game, "x64"));
     assert_eq!(o.mods.target, Err("Red Dead Redemption 2 loads only files of its archives from lml/replace.".into()));
+    let o = offer(&rdr2, &archive("a.rpf/hash/0000002A.awc", false), "lml/replace/a/hash/0000002A.awc");
+    assert!(o.here.target.is_ok() && o.mods.target.unwrap_err().contains("not known"));
     let o = offer(&rdr2, &archive("update_4.rpf/x64", false), "lml/replace/update_4/x64");
     assert_eq!(o.mods.target, to_archive("update_4.rpf/x64"), "files of its archives go to lml/replace");
 }

@@ -1,9 +1,11 @@
 //! Ordinary pictures (`.png`, `.jpg`, `.bmp`, `.gif`, `.tga`, `.webp`, `.ico`) and the icon of a Windows
-//! program (`.exe`), decoded for the preview.
+//! program (`.exe`), and the pictures of GTA IV's recorded clips (`.tag`), decoded for the preview.
 
 use std::io::Cursor;
 
 use anyhow::{Context, Result, bail};
+
+use crate::gta4::thumbnail;
 
 /// A decoded picture: RGBA, 8 bits a channel, rows from the top.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +18,7 @@ pub struct Picture {
 }
 
 /// The extensions of the picture formats read (lower case, without the dot).
-const EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "tga", "webp", "ico"];
+const EXTENSIONS: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "gif", "tga", "webp", "ico", "tag"];
 
 /// Files larger than this are not read as pictures.
 pub const MAX_FILE: u64 = 64 << 20;
@@ -57,6 +59,7 @@ fn format_name(format: Option<image::ImageFormat>) -> Result<&'static str> {
 /// Decodes a picture. The content decides the format; the name only says what to call it when the content
 /// does not (Targa files have no signature).
 pub fn decode(name: &str, data: &[u8]) -> Result<Picture> {
+    let data = if thumbnail::is_thumbnail(name) { thumbnail::jpeg(data)? } else { data };
     let mut reader = image::ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     if reader.format().is_none() {
         let by_name = image::ImageFormat::from_extension(extension(name));

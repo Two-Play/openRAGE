@@ -9,7 +9,7 @@ use roxmltree::{Document, Node};
 /// the same elements, attributes and text. Spelling does not matter (white space, numbers,
 /// a name or its hash) and `read` may say more, as the fields `wanted` leaves out are there as zero.
 /// The first difference is the error.
-pub(super) fn says_all(wanted: &str, read: &str) -> Result<(), String> {
+pub(crate) fn says_all(wanted: &str, read: &str) -> Result<(), String> {
     let (wanted, read) = (parse(wanted)?, parse(read)?);
     element(wanted.root_element(), read.root_element(), "")
 }

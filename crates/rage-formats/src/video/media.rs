@@ -188,6 +188,83 @@ pub fn gfx_to_swf(data: &[u8]) -> Result<Vec<u8>, MediaError> {
     Ok(out)
 }
 
+/// The codes of a movie's tags that are Scaleform's own (1000 and up), sorted, and whether its last tag is the
+/// one that ends a movie.
+fn own_tags(data: &[u8]) -> Result<(Vec<u16>, bool), MediaError> {
+    let (version, compressed) = signature(data)?;
+    let body = movie_body(data, compressed, 0)?;
+    let (mut unused, mut at) = movie_header(&body, version, compressed);
+    let mut own = Vec::new();
+    while at + 2 <= body.len() {
+        let code = u16_le(&body, at) >> 6;
+        if code >= 1000 {
+            own.push(code);
+        }
+        match read_tag(&body, at, &mut unused) {
+            Some(next) if next <= body.len() => at = next,
+            Some(_) => break,
+            None => {
+                own.sort_unstable();
+                return Ok((own, true));
+            }
+        }
+    }
+    Ok((own, false))
+}
+
+/// The way back from [`gfx_to_swf`]: an edited Flash file as the Scaleform movie that replaces `original`.
+///
+/// Flash tools may leave out the tags they do not know when they save. Scaleform's own ones name the pictures a
+/// movie loads from texture dictionaries, so a file that lost any of them is refused.
+pub fn swf_to_gfx(swf: &[u8], original: &[u8]) -> Result<Vec<u8>, MediaError> {
+    let (tags, ended) = swf_tags(swf)?;
+    let (before, whole) = own_tags(original)?;
+    if whole && !ended {
+        return Err(MediaError::Invalid("the Flash file ends too early".into()));
+    }
+    let count = |tags: &[u16], code: u16| tags.iter().filter(|&&t| t == code).count();
+    let lost: usize = before.chunk_by(|a, b| a == b).map(|c| c.len().saturating_sub(count(&tags, c[0]))).sum();
+    if lost > 0 {
+        return Err(MediaError::Invalid(format!(
+            "{lost} of the movie's {} Scaleform tags are missing: the tool that saved the Flash file dropped them",
+            before.len()
+        )));
+    }
+    // A movie that is a plain Flash file in the game stays one.
+    if matches!(original.get(..3), Some(b"GFX" | b"CFX")) { Ok(as_gfx(swf)) } else { Ok(swf.to_vec()) }
+}
+
+/// A Flash file as a Scaleform movie that replaces none: only one that came from a movie, which the tag of
+/// Scaleform's exporter (in every movie of GTA V) tells. Whether it lost others cannot be seen without the original.
+pub fn swf_to_new_gfx(swf: &[u8]) -> Result<Vec<u8>, MediaError> {
+    const EXPORTER_INFO: u16 = 1000;
+    let (tags, ended) = swf_tags(swf)?;
+    if !ended {
+        return Err(MediaError::Invalid("the Flash file ends too early".into()));
+    }
+    if !tags.contains(&EXPORTER_INFO) {
+        return Err(MediaError::Invalid(
+            "the Flash file has no Scaleform tags: it was not exported from a movie, or a tool dropped them".into(),
+        ));
+    }
+    Ok(as_gfx(swf))
+}
+
+/// [`own_tags`] of a Flash file, refusing one packed in a way the game cannot read.
+fn swf_tags(swf: &[u8]) -> Result<(Vec<u16>, bool), MediaError> {
+    if swf.starts_with(b"ZWS") {
+        return Err(MediaError::Invalid("packed with LZMA, which the game cannot read: save it with zlib".into()));
+    }
+    own_tags(swf)
+}
+
+/// The Flash file `swf`, whose signature was checked, with Scaleform's signature.
+fn as_gfx(swf: &[u8]) -> Vec<u8> {
+    let mut out = swf.to_vec();
+    out[..3].copy_from_slice(if swf[0] == b'C' { b"CFX" } else { b"GFX" });
+    out
+}
+
 pub fn is_media(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".gfx", ".bik", ".bk2"].iter().any(|e| lower.ends_with(e))
@@ -202,6 +279,19 @@ mod tests {
         assert_eq!(&gfx_to_swf(b"GFX\x08rest").unwrap()[..3], b"FWS");
         assert_eq!(&gfx_to_swf(b"CFX\x08rest").unwrap()[..3], b"CWS");
         assert!(gfx_to_swf(b"BIKi").is_err());
+    }
+
+    #[test]
+    fn a_new_movie_needs_the_tag_of_scaleforms_exporter() {
+        // An empty stage, no frames, a tag without content, and the one that ends the movie.
+        let movie = |signature: &[u8; 3], code: u16, end: &[u8]| {
+            let tag = (code << 6).to_le_bytes();
+            [&signature[..], &[8, 17, 0, 0, 0, 0, 0, 0, 0, 0], &tag, end].concat()
+        };
+        assert_eq!(swf_to_new_gfx(&movie(b"FWS", 1000, &[0, 0])).unwrap(), movie(b"GFX", 1000, &[0, 0]));
+        assert!(swf_to_new_gfx(&movie(b"FWS", 9, &[0, 0])).is_err(), "a Flash file of its own");
+        assert!(swf_to_new_gfx(&movie(b"FWS", 1000, &[])).is_err(), "cut off");
+        assert!(swf_to_new_gfx(b"ZWS").is_err());
     }
 
     #[test]
@@ -275,7 +365,7 @@ mod tests {
         d
     }
 
-    fn message(r: Result<Gfx, MediaError>) -> String {
+    fn message<T: std::fmt::Debug>(r: Result<T, MediaError>) -> String {
         r.unwrap_err().to_string()
     }
 
@@ -382,6 +472,23 @@ mod tests {
         assert_eq!(pstr(&[4, b'a', b'b', 0, 0], &mut p), "ab");
         assert_eq!(p, 5);
         assert_eq!(pstr(&[9, b'a'], &mut 0), "");
+    }
+
+    #[test]
+    fn an_edited_swf_goes_back_unless_scaleform_tags_are_lost() {
+        let picture = tag(1009, &[0; 12]);
+        let original = movie(b"GFX\x08", &[tag(1000, &[0; 4]), picture.clone(), tag(0, &[])]);
+        let swf = gfx_to_swf(&original).unwrap();
+        assert_eq!(swf_to_gfx(&swf, &original).unwrap(), original);
+        let more = movie(b"FWS\x08", &[tag(1000, &[0; 4]), picture, tag(9, &[1, 2, 3]), tag(0, &[])]);
+        let written = swf_to_gfx(&more, &original).unwrap();
+        assert_eq!((&written[..3], &written[3..]), (&b"GFX"[..], &more[3..]));
+        let lost = movie(b"FWS\x08", &[tag(1000, &[0; 4]), tag(0, &[])]);
+        assert!(message(swf_to_gfx(&lost, &original)).contains("1 of the movie's 2 Scaleform tags"));
+        let cut = movie(b"FWS\x08", &[tag(1000, &[0; 4])]);
+        assert!(message(swf_to_gfx(&cut, &original)).contains("ends too early"));
+        assert!(message(swf_to_gfx(b"ZWS\x0d1234", &original)).contains("LZMA"));
+        assert!(swf_to_gfx(b"\x89PNG1234", &original).is_err());
     }
 
     #[test]

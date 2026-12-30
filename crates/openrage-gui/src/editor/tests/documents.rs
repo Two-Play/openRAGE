@@ -6,6 +6,10 @@ use crate::editor::*;
 use crate::test_env::{Scratch, main_window};
 use crate::with_app;
 
+fn rdr2_file(data: Vec<u8>) -> Original {
+    Original::File(openrage_app::metadata::Original { data, rdr2: true })
+}
+
 #[test]
 fn keeps_line_endings_and_bom() {
     let data = b"\xEF\xBB\xBF<a>\r\n  <b/>\t\r\n</a>\r\n";
@@ -91,7 +95,7 @@ fn a_converted_view_is_read_only_and_says_where_it_came_from() {
     assert_eq!(doc.converted.as_deref(), Some("PSO"));
     assert_eq!(
         doc.locked_reason,
-        "Converted from PSO for viewing; it cannot be saved back yet. Use Export XML… to keep a copy."
+        "Converted from PSO for viewing; it cannot be saved back. Use Export to XML… to keep a copy."
     );
     assert_eq!(doc.encode("<a/>"), b"<a/>");
 }
@@ -122,7 +126,7 @@ fn an_rdr2_text_table_is_saved_back_in_its_own_format() {
 
 #[test]
 fn rdr2_metadata_is_checked_before_it_is_saved() {
-    let doc = Document::rdr2_metadata("m/a.ymap".into(), "<a/>".into(), "PSO", b"damaged".to_vec());
+    let doc = Document::metadata("m/a.ymap".into(), "<a/>".into(), "PSO", rdr2_file(b"damaged".to_vec()));
     assert_eq!((doc.name.as_str(), doc.locked_reason.as_str()), ("a.ymap (XML)", ""));
     assert!(doc.save_bytes("<a/>").unwrap_err().starts_with("only PSO files and metadata resources"));
 }
@@ -182,6 +186,11 @@ fn text_that_a_table_cannot_hold_is_refused_when_saving() {
     assert!(doc.save_bytes("this is not the oxt form").is_err());
 }
 
+/// How a file of GTA IV is converted.
+fn form(name: &str) -> TextFile {
+    TextFile::of(name, true).unwrap()
+}
+
 fn placement_bytes() -> Vec<u8> {
     let instance = Instance {
         position: [1.0, 2.0, 3.0],
@@ -199,14 +208,14 @@ fn a_placement_file_is_saved_back_from_its_text_with_unchanged_lines_keeping_the
     let original = placement_bytes();
     let (text, count) = openrage_app::gta4::wpl_to_text(None, &original).unwrap();
     assert_eq!(count, 1);
-    let doc = Document::text_form("p/x.wpl".into(), text.clone(), original.clone());
+    let doc = Document::text_form("p/x.wpl".into(), form("x.wpl"), text.clone(), original.clone());
     assert_eq!(doc.name, "x.wpl");
     assert_eq!(doc.save_bytes(&text).unwrap(), original);
 }
 
 #[test]
 fn a_placement_text_that_cannot_be_read_is_refused_when_saving() {
-    let doc = Document::text_form("p/x.wpl".into(), String::new(), placement_bytes());
+    let doc = Document::text_form("p/x.wpl".into(), form("x.wpl"), String::new(), placement_bytes());
     let error = doc.save_bytes("inst\nnot a record\nend\n").unwrap_err();
     assert!(!error.is_empty());
 }
@@ -220,9 +229,17 @@ fn path_nodes_are_saved_back_from_their_text() {
     let form = openrage_app::gta4::TextForm::of("nodes0.nod").unwrap();
     let (text, count) = form.to_text(None, &original).unwrap();
     assert_eq!(count, 1);
-    let doc = Document::text_form("p/nodes0.nod".into(), text.clone(), original.clone());
+    let doc = Document::text_form("p/nodes0.nod".into(), TextFile::Form(form), text.clone(), original.clone());
     assert_eq!(doc.save_bytes(&text).unwrap(), original);
     let moved = doc.save_bytes(&text.replace("vehicle 0 0 0 0", "vehicle 0 1 0 0")).unwrap();
     assert_eq!((moved[0x24], moved.len()), (8, original.len()));
     assert!(doc.save_bytes("ped").is_err());
+}
+
+#[test]
+fn a_cutscene_that_fills_its_sector_can_be_edited() {
+    let mut data = b"[SECTION_START]\r\n[SECTION_END]\r\n\xCD\xCD\xDE".to_vec();
+    data.resize(2048, 0);
+    let doc = Document::from_file("cuts.img/b_5.cut".into(), &data).unwrap();
+    assert_eq!((doc.text.as_str(), doc.locked_reason.as_str()), ("[SECTION_START]\n[SECTION_END]\n", ""));
 }

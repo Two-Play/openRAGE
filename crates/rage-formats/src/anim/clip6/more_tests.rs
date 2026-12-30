@@ -203,8 +203,8 @@ fn layers_are_joined_at_the_finest_frame_rate_with_each_track_once() {
 #[test]
 fn a_clip_of_another_kind_is_refused_with_its_name() {
     let mut c = clip("odd", vec![]);
-    c.kind = 1;
-    assert_eq!(err(dictionary(&[anim("A", 2, 0.1)], &[c])), "odd: a clip of unknown kind 1");
+    c.kind = 3;
+    assert_eq!(err(dictionary(&[anim("A", 2, 0.1)], &[c])), "odd: a clip of unknown kind 3");
 }
 
 #[test]

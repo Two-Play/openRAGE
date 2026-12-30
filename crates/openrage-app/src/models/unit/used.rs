@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use rage_core::hash::joaat;
+use rage_formats::drawable::param;
 
 use super::support::{dictionary, drawable, shader, texture, triangle};
-use crate::models::{ADDED_PREFIX, Found, LoadedModel, TextureOrigin};
+use crate::models::{ADDED_PREFIX, Found, LoadedModel, TextureOrigin, fill_placeholders};
 
 fn tex(name: &str) -> rage_formats::texture::Texture {
     texture(name, 1, 1, &[1, 2, 3, 255])
@@ -74,4 +75,20 @@ fn the_engine_placeholder_is_not_missing() {
     let m = LoadedModel::from_drawables(vec![("w".into(), d)]);
     let names: Vec<String> = m.used_textures().into_iter().map(|u| u.name).collect();
     assert_eq!(names, ["sight"]);
+}
+
+#[test]
+fn an_outfit_fills_in_what_a_part_has_no_texture_for() {
+    let with = |parameter, name: &str| {
+        let mut s = shader(1, &["zz_ab", "givemechecker"]);
+        s.samplers = vec![(param::DIFFUSE_TEX, "zz_ab".into()), (parameter, name.into())];
+        s
+    };
+    let shaders =
+        vec![with(param::SPECULAR_TEX, "GiveMeChecker"), with(param::SPECULAR_TEX, "own"), with(7, "givemechecker")];
+    let mut d = drawable(shaders, vec![triangle(0)]);
+    fill_placeholders(&mut d, param::SPECULAR_TEX, "zz_ma");
+    let second: Vec<_> = d.shaders.iter().map(|s| s.samplers[1].1.as_str()).collect();
+    assert_eq!(second, ["zz_ma", "own", "givemechecker"]);
+    assert!(d.shaders[0].textures.iter().any(|t| t == "zz_ma"), "it is loaded with the others");
 }

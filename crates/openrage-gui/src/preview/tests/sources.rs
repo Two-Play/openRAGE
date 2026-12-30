@@ -94,7 +94,7 @@ fn a_texture_row_previews_the_texture_at_its_index() {
     let dict = Arc::new(super::loading::dictionary(&["a".into(), "b".into()]));
     let l = listing(
         "",
-        Location::Textures { dict, read_only: false, loose: false },
+        Location::Textures { dict, read_only: false },
         vec![item("a", ItemKind::Texture), item("b", ItemKind::Texture)],
     );
     match preview_source(&l, &l.items[1], 1, &None, false) {
@@ -154,7 +154,7 @@ fn a_location_without_files_has_no_archive_source() {
 }
 
 fn special(name: &str, kind: ItemKind) -> Option<&'static str> {
-    special_preview(&item(name, kind)).map(|s| match s {
+    special_preview(&item(name, kind), None).map(|s| match s {
         SpecialPreview::ClipDictionary => "clips",
         SpecialPreview::AudioContainer => "audio",
         SpecialPreview::AudioData => "audio data",
@@ -170,6 +170,8 @@ fn special_previews_are_chosen_by_name_and_kind() {
     assert_eq!(special("music.awc", ItemKind::File), Some("audio"));
     assert_eq!(special("sounds.dat54.rel", ItemKind::File), Some("audio data"));
     assert_eq!(special("sounds.dat54.rel", ItemKind::Archive), None);
+    assert_eq!(special("sounds.dat151", ItemKind::File), Some("audio data"));
+    assert_eq!(special("mix.dat15", ItemKind::File), None, "GTA IV has those too");
     assert_eq!(special("sound 1", ItemKind::Sound), Some("sound"));
     assert_eq!(special("intro.bik", ItemKind::File), Some("video"));
     assert_eq!(special("car.ydr", ItemKind::Resource), Some("model"));
@@ -182,7 +184,7 @@ fn a_removed_item_gets_no_special_preview() {
     for name in ["walk.ycd", "music.awc", "game.dat151.rel", "intro.bik", "car.ydr"] {
         let mut it = item(name, ItemKind::File);
         it.mark = Some(Mark::Removed);
-        assert!(special_preview(&it).is_none(), "{name}");
+        assert!(special_preview(&it, None).is_none(), "{name}");
     }
 }
 

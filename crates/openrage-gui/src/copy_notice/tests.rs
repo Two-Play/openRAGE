@@ -19,14 +19,6 @@ fn new_folder() -> Vec<(String, OpTarget)> {
     vec![("common.rpf/data/fresh".into(), OpTarget::Op(Op::CreateDir))]
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 fn shown_in(game: &Path, vpath: &str) -> Vec<String> {
     let (listing, _) = browser::list(game, vpath, None, false).expect("listing");
     listing.items.into_iter().map(|i| i.name).collect()

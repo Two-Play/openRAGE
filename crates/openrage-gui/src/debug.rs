@@ -8,6 +8,8 @@ mod assets;
 #[cfg(debug_assertions)]
 mod maps;
 #[cfg(debug_assertions)]
+mod previews;
+#[cfg(debug_assertions)]
 use assets::debug_assets;
 #[cfg(debug_assertions)]
 use maps::{debug_map, debug_scene};
@@ -20,6 +22,9 @@ use maps::{debug_map, debug_scene};
 pub(crate) fn debug_snapshot(ui: &AppWindow) {
     if let Ok(theme) = std::env::var("OPENRAGE_THEME") {
         ui.set_theme_mode(theme_mode(Some(&theme)));
+    }
+    if previews::debug_previews() {
+        return;
     }
     let Ok(path) = std::env::var("OPENRAGE_SNAPSHOT") else { return };
     // `OPENRAGE_OPEN_MODEL=<path>` opens that model in a viewer (give a long `OPENRAGE_SNAPSHOT_DELAY`).
@@ -172,9 +177,12 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
         favourites_ui::open_window(ui);
     }
-    // `OPENRAGE_OPEN_WINDOW=<path>` opens a texture dictionary or audio container in its own window.
+    // `OPENRAGE_OPEN_WINDOW=<path>` opens a texture dictionary or audio container in its own window, a GTA VI
+    // clip dictionary on a model that fits.
     if let Ok(vpath) = std::env::var("OPENRAGE_OPEN_WINDOW") {
-        if browser::is_audio(&vpath) {
+        if model_ui::is_gta6_clips(&vpath.to_ascii_lowercase()) {
+            model_ui::open_clip_dictionary(ui, vpath);
+        } else if browser::is_audio(&vpath) {
             sound_window::open(ui, &vpath);
         } else {
             texture_window::open(ui, &vpath);
@@ -201,10 +209,14 @@ fn debug_open_dialogs(ui: &AppWindow) {
     }
 }
 
-/// `OPENRAGE_SELECT=<name>` selects that file, then `OPENRAGE_PLAY` / `OPENRAGE_PLUGIN_RUN` act on it.
+/// `OPENRAGE_SELECT=<name>` selects that file (`<folder>/<name>` goes there first), then `OPENRAGE_PLAY` / `OPENRAGE_PLUGIN_RUN` act on it.
 #[cfg(debug_assertions)]
 fn debug_select_file(ui: &AppWindow) {
-    let Ok(name) = std::env::var("OPENRAGE_SELECT") else { return };
+    let Ok(mut name) = std::env::var("OPENRAGE_SELECT") else { return };
+    if let Some((folder, file)) = name.rsplit_once('/') {
+        navigate_now(ui, folder, true);
+        name = file.to_owned();
+    }
     let row = with_app(|a| {
         let l = a.listing.as_ref()?;
         a.visible.iter().position(|&i| l.items[i].name.eq_ignore_ascii_case(&name))
@@ -226,6 +238,21 @@ fn debug_select_file(ui: &AppWindow) {
     // `OPENRAGE_PLUGIN_RUN=<n>` runs the selected file's n-th plugin action.
     if let Ok(i) = std::env::var("OPENRAGE_PLUGIN_RUN") {
         row_action(ui, row, &format!("plugin:{i}"));
+    }
+    // `OPENRAGE_REPLACE_MODEL=<file>` opens "Replace model from file" for it with that model file chosen;
+    // with `OPENRAGE_REPLACE_MODEL_GO=1` it is replaced (into the overlay folder).
+    if let Some(file) = std::env::var_os("OPENRAGE_REPLACE_MODEL") {
+        replace_model_ui::open(ui);
+        replace_model_ui::choose_file(PathBuf::from(file));
+        if std::env::var("OPENRAGE_REPLACE_MODEL_GO").is_ok() {
+            replace_model_ui::action(ui, "replace", 0);
+        }
+    }
+    // `OPENRAGE_MATERIALS=1` opens the materials of the selected model.
+    if std::env::var("OPENRAGE_MATERIALS").is_ok()
+        && let Some((vpath, _)) = selected_entry()
+    {
+        materials_ui::open(ui, vpath);
     }
 }
 
@@ -275,6 +302,11 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
         if let Some(n) = std::env::var("OPENRAGE_PAINT").ok().and_then(|n| n.parse().ok()) {
             v.set_paint_index(n);
             v.invoke_paint_selected(n);
+        }
+        // `OPENRAGE_LIVERY=<n>`: a vehicle's livery (Red Dead Redemption 2: its colours).
+        if let Some(n) = std::env::var("OPENRAGE_LIVERY").ok().and_then(|n| n.parse().ok()) {
+            v.set_livery_index(n);
+            v.invoke_livery_selected(n);
         }
         // `OPENRAGE_TEXTURE_VARIANT=<n>`: the n-th texture variant of a ped component or prop.
         if let Ok(n) = std::env::var("OPENRAGE_TEXTURE_VARIANT") {
@@ -494,6 +526,8 @@ fn debug_final_snapshot(ui: &AppWindow, path: String) {
 fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, slint::PlatformError> {
     match (viewer::newest(), editor::newest(), history::window()) {
         _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
+        _ if let Some(r) = replace_model_ui::window().filter(|r| r.window().is_visible()) => r.window().take_snapshot(),
+        _ if let Some(m) = materials_ui::window().filter(|m| m.window().is_visible()) => m.window().take_snapshot(),
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => {

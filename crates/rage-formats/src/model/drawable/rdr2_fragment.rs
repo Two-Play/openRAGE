@@ -56,6 +56,21 @@ pub(crate) fn is_cloth_drawable_rdr2(res: &Resource, drawable: u64) -> Result<bo
     Ok(false)
 }
 
+/// The addresses of the main drawable and of the cloths': those that can have shaders, and textures with them.
+pub(super) fn drawables_with_shaders(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    let mut out = vec![fragment_drawable_rdr2(res)?];
+    let list = res.u64(Resource::ROOT + 0x48)?;
+    if in_system_block(list) {
+        for i in 0..u64::from(res.u16(Resource::ROOT + 0x50)?.min(64)) {
+            let drawable = cloth_drawable_pointer(res, list + i * 16)?;
+            if in_system_block(drawable) && !out.contains(&drawable) {
+                out.push(drawable);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Whether an address lies in the resource's system block.
 fn in_system_block(p: u64) -> bool {
     (0x5000_0000..0x6000_0000).contains(&p)

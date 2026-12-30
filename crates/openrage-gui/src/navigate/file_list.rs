@@ -32,17 +32,14 @@ fn rows(listing: &Listing, visible: &[usize], dup: duplicate_ui::DupGame) -> Vec
 /// The row of an item of `listing` with what its context menu offers there (all but duplicating). "Export to"
 /// converts what a folder or archive holds; a file has its own exports instead.
 pub(crate) fn listed_row(listing: &Listing, item: &Item) -> FileRow {
-    let container = item.kind.is_container();
-    let (as_textures, as_xml) = marks::offers(listing, item);
+    let inside = if item.kind.is_container() { marks::offers(listing, item) } else { Vec::new() };
     FileRow {
-        as_textures: container && as_textures,
-        as_xml: container && as_xml,
-        as_models: container && marks::offers_models(listing, item),
-        as_audio: container && marks::offers_audio(listing, item),
-        as_openformats: container && marks::offers_openformats(listing, item),
+        inside_exports: marks::export_menu(&inside),
         on_disk: trash_ui::on_disk(listing),
         can_reveal: reveal_offered(listing, item),
-        exports: exports::actions(listing, item),
+        exports: exports::export_actions(listing, item),
+        imports: exports::import_actions(listing, item),
+        can_defragment: defragment_ui::offered(listing, item),
         ..file_row(item)
     }
 }
@@ -104,12 +101,12 @@ fn textures_game(a: &App) -> &'static str {
 /// What can be done when a texture dictionary is open, and whether anything can be extracted.
 pub(super) fn show_texture_mode(ui: &AppWindow, selected_row: Option<usize>) {
     ui.set_can_extract(with_app(|a| {
-        matches!(location(a), Some(Location::Archive(..) | Location::Textures { .. })) || a.selected.is_some()
+        batch_ui::selection(a) != batch_ui::Selection::Nothing
+            && (a.selected.is_some() || !matches!(location(a), Some(Location::Audio { .. })))
     }));
     let texture_mode = with_app(|a| matches!(location(a), Some(Location::Textures { .. })));
     ui.set_texture_mode(texture_mode);
     ui.set_textures_locked(with_app(|a| matches!(location(a), Some(Location::Textures { read_only: true, .. }))));
-    ui.set_textures_loose(with_app(|a| a.listing.as_ref().is_some_and(browser::is_loose_textures)));
     ui.set_textures_game(with_app(|a| textures_game(a)).into());
     ui.set_texture_selected(texture_mode && selected_row.is_some());
 }
@@ -127,17 +124,18 @@ pub(super) fn show_history_mode(ui: &AppWindow) {
 /// Whether the list on show is in a modded copy rather than the game's own files.
 fn in_mods(a: &App) -> bool {
     // RDR2: a game archive with replaced files in lml/replace is still the
-    // game's own; only a nested archive copied there is a copy.
+    // game's own; only a nested archive copied there is a copy. GTA VI's
+    // archives are never copied.
     a.listing.as_ref().is_some_and(|l| match l.location {
-        Location::Rpf8(..) => l.origin == Origin::Mods,
+        Location::Rpf8(..) | Location::Rpf9(..) => l.origin == Origin::Mods,
         _ => l.origin != Origin::Base,
     })
 }
 
 /// What can be done inside an archive and in an audio folder.
 pub(super) fn show_archive_mode(ui: &AppWindow, selected_row: Option<usize>) {
-    let archive_mode =
-        with_app(|a| matches!(location(a), Some(Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..))));
+    let archive_mode = with_app(|a| location(a).is_some_and(archive_ops::is_archive_folder));
+    ui.set_single_files(with_app(|a| matches!(location(a), Some(Location::Rpf9(..)))));
     ui.set_audio_mode_folder(with_app(|a| matches!(location(a), Some(Location::Audio { .. }))));
     ui.set_audio_locked(audio_replace_ui::Locked::code(with_app(|a| audio_replace_ui::open_locked(a))));
     ui.set_in_mods(with_app(|a| in_mods(a)));
@@ -153,21 +151,27 @@ pub(super) struct FolderMenu {
     pub(super) refresh: bool,
     /// A folder on disk (not a texture pool file): new folders and imports go there.
     pub(super) on_disk: bool,
+    /// An empty map or object type file can be made in it.
+    pub(super) new_map: bool,
     /// Showing it in the system's file manager: a folder on disk, or the file on disk it is inside.
     pub(super) reveal: bool,
 }
 
-pub(super) fn folder_menu(listing: Option<&Listing>) -> FolderMenu {
+pub(super) fn folder_menu(listing: Option<&Listing>, game: Option<Game>) -> FolderMenu {
     let Some(l) = listing else { return FolderMenu::default() };
     let elsewhere = matches!(l.location, Location::Search { .. } | Location::Changes { .. } | Location::History);
-    FolderMenu { refresh: true, on_disk: trash_ui::on_disk(l), reveal: !elsewhere }
+    let on_disk = trash_ui::on_disk(l);
+    let new_map = (on_disk || archive_ops::is_archive_folder(&l.location))
+        && game.is_some_and(|game| openrage_app::new_map::possible(game, on_disk));
+    FolderMenu { refresh: true, on_disk, new_map, reveal: !elsewhere }
 }
 
 pub(super) fn show_folder_menu(ui: &AppWindow) {
-    let menu = with_app(|a| folder_menu(a.listing.as_ref()));
+    let menu = with_app(|a| folder_menu(a.listing.as_ref(), a.game_dir.as_deref().map(openrage_app::batch::game_of)));
     ui.set_folder_can_refresh(menu.refresh);
     ui.set_folder_on_disk(menu.on_disk);
     ui.set_folder_can_reveal(menu.reveal);
+    ui.set_can_new_map(menu.new_map);
 }
 
 /// The info column: the mark, the item's own info, or both.
@@ -177,14 +181,6 @@ pub(super) fn row_info(item: &Item) -> String {
         (Some(m), false) if item.vpath.is_none() => format!("{} · {}", m.label(), item.info),
         _ => item.info.clone(),
     }
-}
-
-/// The OpenFormats kind of a resource that is still there (not removed by a mod).
-pub(super) fn openformats_kind(item: &Item) -> Option<openrage_app::openformats::Kind> {
-    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) {
-        return None;
-    }
-    openrage_app::openformats::Kind::of_game_file(&item.name)
 }
 
 /// The type column: the hit's details or its folder for search hits, the file type otherwise.

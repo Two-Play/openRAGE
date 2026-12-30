@@ -79,6 +79,26 @@ fn map_extents_need_both_corners_with_numbers() {
     assert!(ymap_extents("not xml").is_none());
 }
 
+#[test]
+fn map_files_that_only_scripts_ask_for_are_kept_apart_and_in_the_cache() {
+    let map = |flags: u32| {
+        format!(
+            "<CMapData><flags value=\"{flags}\" /><streamingExtentsMin x=\"0\" y=\"0\" z=\"0\" />\
+             <streamingExtentsMax x=\"1\" y=\"1\" z=\"1\" /></CMapData>"
+        )
+    };
+    let mut part = World::default();
+    for flags in 0..4 {
+        part.add_map(&format!("town_{flags}.ymap"), &map(flags));
+    }
+    let world = merged(vec![part], |_| 0);
+    assert_eq!(world.maps.len(), 4);
+    assert_eq!(world.on_request, ["town_1.ymap", "town_3.ymap"]);
+    let read = read_cache(&cache_text(&world, None), Some(None)).unwrap();
+    assert_eq!(read.on_request, world.on_request);
+    assert!(!on_request("not xml"));
+}
+
 fn entity(extra: &str, name: &str, lod: &str) -> String {
     format!(
         "<Item type=\"CEntityDef\"><archetypeName>{name}</archetypeName><lodLevel>{lod}</lodLevel>\
@@ -339,8 +359,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 9\t1234");
-    assert_eq!(cache_header(None), "openrage-world 9\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 13\t1234");
+    assert_eq!(cache_header(None), "openrage-world 13\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {
@@ -485,4 +505,36 @@ fn a_listed_manifest_names_the_dictionaries_above() {
     world.add_listed("_manifest.ymf", "x.rpf/_manifest.ymf", xml);
     assert_eq!(world.parents.get("s_95__bkt_3").map(String::as_str), Some("s_95_"));
     assert!(world.archetypes.is_empty() && world.maps.is_empty());
+}
+
+#[test]
+fn models_of_a_pack_only_the_mods_folder_has_win() {
+    let dir = std::env::temp_dir().join(format!("openrage-world-files-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("update")).unwrap();
+    std::fs::write(dir.join("update/update.rpf"), b"").unwrap();
+    let pack = "mods/update/x64/dlcpacks/zz/dlc.rpf/bin.ydr";
+    std::fs::create_dir_all(dir.join("mods/update/x64/dlcpacks/zz")).unwrap();
+    std::fs::write(dir.join("mods/update/x64/dlcpacks/zz/dlc.rpf"), b"").unwrap();
+    let of = |paths: &[&str]| {
+        let list = paths.iter().map(|p| ("bin.ydr".to_owned(), (*p).to_owned())).collect();
+        files_of(&dir, list).models["bin"].clone()
+    };
+    for others in [["x64a.rpf/bin.ydr", "update/update.rpf/bin.ydr"], ["update/update.rpf/bin.ydr", "x64a.rpf/bin.ydr"]]
+    {
+        assert_eq!(of(&others), "update/update.rpf/bin.ydr");
+        assert_eq!(of(&[pack, others[0], others[1]]), pack);
+        assert_eq!(of(&[others[0], others[1], pack]), pack);
+    }
+    // A copy of the game's archive is read in its place.
+    assert_eq!(of(&["update/update.rpf/bin.ydr", "mods/update/update.rpf/bin.ydr"]), "update/update.rpf/bin.ydr");
+    // Also what only the copy has: it is part of the update.
+    for list in
+        [["mods/update/update.rpf/bin.ydr", "x64a.rpf/bin.ydr"], ["x64a.rpf/bin.ydr", "mods/update/update.rpf/bin.ydr"]]
+    {
+        assert_eq!(of(&list), "update/update.rpf/bin.ydr");
+    }
+    // The index still lists a pack that is gone.
+    std::fs::remove_dir_all(dir.join("mods")).unwrap();
+    assert_eq!(of(&["update/update.rpf/bin.ydr", pack]), "update/update.rpf/bin.ydr");
+    std::fs::remove_dir_all(&dir).ok();
 }

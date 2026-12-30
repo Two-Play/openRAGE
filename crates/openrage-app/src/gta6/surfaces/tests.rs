@@ -124,6 +124,7 @@ fn meshes_are_split_by_the_slots_of_their_vertices() {
         "the other shader's mesh is left as it is"
     );
     assert_eq!(d.shaders.len(), 5, "one copy of the shader for each slot");
+    assert_eq!(d.shaders[0].samplers, d.shaders[2].samplers, "the shader without a mesh has colours, too");
     assert_eq!((d.meshes[0].positions.len(), d.meshes[0].shading.len(), d.meshes[1].positions.len()), (6, 6, 3));
     assert_eq!(d.meshes[1].positions[0], [1.0, 0.0, 0.0], "the second triangle");
 }
@@ -135,4 +136,102 @@ fn a_mesh_without_slots_stays_as_it_is() {
     let mut made = Vec::new();
     colour_vertices(&mut d, 0, &[Some([1, 2, 3]); 8], &mut made);
     assert!(made.is_empty() && d.shaders.len() == 2 && d.meshes[0].shader == 0);
+}
+
+/// A member of a struct: name, offset, type, index of the element member, reference.
+type Member = (u32, u32, u8, u16, u32);
+
+/// A metadata file of these blocks (the first is the root) and structs (name, size, members).
+fn metadata(blocks: &[(u32, Vec<u8>)], structs: &[(u32, u32, Vec<Member>)]) -> Vec<u8> {
+    let mut out = b"PSIN\0\0\0\0".to_vec();
+    for (kind, data) in blocks {
+        out.extend([kind.to_le_bytes(), (data.len() as u32).to_le_bytes(), [0xAA; 4], [0xAA; 4]].concat());
+    }
+    out.extend([0x70; 8]);
+    for (_, data) in blocks {
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(16), 0);
+    }
+    let first = out.len() as u32;
+    out[4..8].copy_from_slice(&first.to_be_bytes());
+    let (mut schema, mut members) = (Vec::new(), Vec::new());
+    for (name, size, list) in structs {
+        schema.extend(name.to_le_bytes());
+        schema.extend([0, 0, 0, 0, 0, 3]);
+        schema.extend([0; 14]);
+        schema.extend(size.to_le_bytes());
+        schema.extend([0, 0, list.len() as u8, 0]);
+        for (name, offset, kind, index, reference) in list {
+            members.extend([name.to_le_bytes(), offset.to_le_bytes()].concat());
+            members.extend([[*kind, 0], index.to_le_bytes()].concat());
+            members.extend(reference.to_le_bytes());
+        }
+    }
+    schema.extend(members);
+    let root = [&b"0DRP"[..], &[0; 12], &1u32.to_le_bytes()].concat();
+    for (tag, payload) in [(b"LSCH", schema), (b"LRSC", root)] {
+        out.extend(tag);
+        out.extend((payload.len() as u32 + 8).to_be_bytes());
+        out.extend(payload);
+    }
+    out
+}
+
+#[test]
+fn the_sets_of_clothes_are_read_from_the_file_itself() {
+    const ELEMENT: u32 = 0x100;
+    const SET: u32 = 0xB1;
+    const MATERIAL: u32 = 0xB2;
+    const COLOUR: u32 = 0xB3;
+    let words = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+    // Block numbers from 1; a pointer to the start of one, then the number of elements.
+    let list = |block: u32, count: u32| [block, 0, count, 0];
+    let blocks = [
+        (0xB0, words(&[&[0, 0][..], &list(2, 1), &[0, 0], &list(3, 1)].concat())),
+        (0x101, words(&[&[joaat("denim"), 0][..], &list(4, 1)].concat())),
+        (0x102, words(&[&[joaat("jeans"), 0, joaat("denim"), joaat("none")][..], &list(5, 1)].concat())),
+        (COLOUR, words(&[SURFACE, 0xFF30_2010, 0xFF00])),
+        (COLOUR, words(&[SURFACE, 0xFF00_55C8, 0x0100])),
+    ];
+    let map = |name, at, value: u32| (name_hash(name), at, 0x71, 0, value << 16);
+    let structs = [
+        (
+            0xB0,
+            48,
+            vec![
+                (ELEMENT, 0, 0x4A, 0, 0),
+                (ELEMENT, 0, 0x05, 0, MATERIAL),
+                (ELEMENT, 0, 0x05, 0, SET),
+                map(MATERIALS, 0, 1),
+                map(SETS, 24, 2),
+            ],
+        ),
+        (MATERIAL, 16, vec![(ELEMENT, 0, 0x05, 0, COLOUR), (name_hash(COLOURS), 0, 0x52, 0, 0)]),
+        (
+            SET,
+            24,
+            vec![
+                (ELEMENT, 0, 0x4A, 0, 0),
+                (name_hash(SET_SLOTS), 0, 0x50, 0, 2),
+                (ELEMENT, 0, 0x05, 0, COLOUR),
+                (name_hash(COLOURS), 8, 0x52, 2, 0),
+            ],
+        ),
+        (
+            COLOUR,
+            12,
+            vec![
+                (name_hash(COLOUR_NAME), 0, 0x4A, 0, 0),
+                (name_hash(COLOUR_VALUE), 4, 0x15, 0, 0),
+                (name_hash(COLOUR_LAYER), 8, 0x10, 0, 0),
+                (name_hash(COLOUR_SLOT), 9, 0x10, 0, 0),
+            ],
+        ),
+    ];
+    let data = metadata(&blocks, &structs);
+    let surfaces = Surfaces::of_file(&psin::parse(&data).unwrap()).unwrap();
+    let slots = surfaces.slots(joaat("jeans")).unwrap();
+    assert_eq!(slots[..3], [Some([0x10, 0x20, 0x30]), Some([0xC8, 0x55, 0x00]), None]);
+    let other = metadata(&[(COLOUR, vec![0; 12])], &structs);
+    assert!(Surfaces::of_file(&psin::parse(&other).unwrap()).is_none(), "another file");
 }

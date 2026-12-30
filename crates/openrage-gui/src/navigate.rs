@@ -1,5 +1,7 @@
 //! Browsing: the folder tree, the file list, the address bar and the info panel.
 
+use openrage_app::formats::{Edit, Preview};
+
 use crate::*;
 
 mod file_list;
@@ -11,6 +13,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     let label = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name)).unwrap_or("Game");
     GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
     ui.set_settings_game(label.into());
+    ui.set_game_exports(marks::export_menu(&file_types::all_exports()));
     ui.set_settings_game_dir(
         with_app(|a| a.game_dir.as_ref().map(|d| d.display().to_string())).unwrap_or_default().into(),
     );
@@ -185,20 +188,29 @@ fn hand_not_found(
 }
 
 /// [`navigate`] on the UI thread, for code that reads the new listing right
-/// away (after writing into an archive, after undo).
-pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) {
+/// away (after writing into an archive, after undo). False when the place cannot be shown.
+pub(crate) fn navigate_now(ui: &AppWindow, path: &str, record: bool) -> bool {
     if navigate_special(ui, path, record) {
-        return;
+        return true;
     }
     let Some((dir, keys, overlay)) = with_app(|a| {
         // Drops the result of a navigation still running.
         a.navigate_generation.fetch_add(1, Ordering::Relaxed);
         a.game_dir.clone().map(|d| (d, a.keys.clone(), a.overlay))
     }) else {
-        return;
+        return false;
     };
     let result = browser::list(&dir, path, keys.clone(), overlay);
-    show_listing(ui, result, &dir, keys, overlay, record);
+    show_listing(ui, result, &dir, keys, overlay, record)
+}
+
+/// Shows `path` again, or the nearest folder above it that is still there.
+pub(crate) fn navigate_nearest(ui: &AppWindow, path: &str) {
+    let mut target = path.to_owned();
+    while !navigate_now(ui, &target, false) {
+        let Some(parent) = browser::parent(&target) else { break };
+        target = parent;
+    }
 }
 
 /// Search results, changes and history are not folders; true when `path` was one.
@@ -307,6 +319,18 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
     }
 }
 
+/// The list and the info panel name file types in the window's new language.
+pub(crate) fn language_changed(ui: &AppWindow) {
+    if with_app(|a| a.listing.is_none()) {
+        return;
+    }
+    refresh_files(ui, None);
+    match usize::try_from(ui.get_file_selected()) {
+        Ok(row) => select_row(ui, row),
+        Err(_) => show_folder_info(ui),
+    }
+}
+
 /// Rebuilds the file list; optionally selects the item named `select`.
 pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     let dup = duplicate_ui::dup_game();
@@ -340,6 +364,11 @@ pub(crate) fn folder_action(ui: &AppWindow, action: &str) {
             }
         }
         "reveal" => reveal_folder(ui),
+        "copy" | "cut" => clipboard_ui::take(ui, action == "cut"),
+        "paste" => clipboard_ui::paste(ui),
+        "new-archive" => new_archive_ui::ask_here(ui),
+        "new-ymap" => new_map_ui::ask(ui, "ymap"),
+        "new-ytyp" => new_map_ui::ask(ui, "ytyp"),
         _ => log::warn!("Unknown folder action {action:?}"),
     }
 }
@@ -405,7 +434,9 @@ pub(crate) fn mark_index(mark: Option<Mark>) -> i32 {
 }
 
 pub(crate) fn is_model_item(item: &Item) -> bool {
-    (item.kind == ItemKind::Ped || (item.kind == ItemKind::Resource && openrage_app::models::is_model(&item.name)))
+    let unread = |name: &str| openrage_app::models::is_unread_in_rdr2(name) && game_label() == "RDR2";
+    let model = |name: &str| openrage_app::models::is_model(name) && !unread(name);
+    (item.kind == ItemKind::Ped || (item.kind == ItemKind::Resource && model(&item.name)))
         && item.mark != Some(Mark::Removed)
 }
 
@@ -420,59 +451,40 @@ pub(crate) fn is_viewable(item: &Item) -> bool {
         || openrage_app::pictures::is_picture(&lower)
 }
 
-/// Files that open in the text editor (by extension; binary contents are
-/// detected when opening).
+/// Files a double-click opens in the text editor (binary contents are detected when opening).
+/// Those of GTA VI go another way: some of them open as pictures ([`has_gta6_text`]).
 pub(crate) fn is_text_file(item: &Item) -> bool {
-    const TEXT: [&str; 21] = [
-        "xml",
-        "meta",
-        "txt",
-        "ini",
-        "cfg",
-        "json",
-        "ide",
-        "ipl",
-        "lua",
-        "csv",
-        "log",
-        "dat",
-        "gxt",
-        "list",
-        "ugc",
-        "gxt2",
-        "nametable",
-        "yldb",
-        "wpl",
-        "nod",
-        "wnv",
-    ];
-    let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    matches!(item.kind, ItemKind::File)
-        && item.mark != Some(Mark::Removed)
-        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
+    item.kind == ItemKind::File && file_types::edit(item) == Edit::Text && !has_gta6_text(item)
 }
 
-/// A particle file (`.ypt`) of Red Dead Redemption 2, editable as text.
+/// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+/// (Those with an XML, which can be very long, are exported and imported.)
+pub(crate) fn has_gta6_text(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::File | ItemKind::Resource)
+        && item.mark != Some(Mark::Removed)
+        && game_label() == "GTA VI"
+        && openrage_app::gta6::forms::Form::of(&item.name)
+            .is_some_and(|form| form.can_import() && form.extension() == "txt")
+}
+
+/// A particle file (`.ypt`) of Red Dead Redemption 2, whose effects have a window of their own.
 pub(crate) fn is_particle_file(item: &Item) -> bool {
     // a resource inside an archive, a plain file when it lies loose in a folder
     matches!(item.kind, ItemKind::Resource | ItemKind::File)
         && item.mark != Some(Mark::Removed)
         && item.name.to_ascii_lowercase().ends_with(".ypt")
-        && GAME_LABEL.with(|l| l.borrow().as_str() == "RDR2")
+        && game_label() == "RDR2"
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
-    item.name.to_ascii_lowercase().ends_with(".cut") && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
+    item.name.to_ascii_lowercase().ends_with(".cut") && file_types::open_game() == Some(Game::Gta4)
 }
 
 /// Binary metadata files, shown as XML.
 pub(crate) fn is_meta_file(item: &Item) -> bool {
-    matches!(item.kind, ItemKind::File | ItemKind::Resource | ItemKind::Ped)
-        && item.mark != Some(Mark::Removed)
-        && openrage_app::metadata::is_metadata(&item.name)
-        && !is_gta4_cutscene(item)
+    file_types::preview(item) == Some(Preview::Xml)
 }
 
 /// Double-click navigates into it (or, for search hits and changes, to it).
@@ -512,7 +524,6 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
     let (icon, tint) = badges::icon(&item.name, item.kind);
     let info = file_list::row_info(item);
     let type_name = badges::type_name(&item.name, item.kind);
-    let openformats = file_list::openformats_kind(item);
     FileRow {
         mark: mark_index(item.mark),
         mark_tip: legend::mark_tip(item.mark).into(),
@@ -529,16 +540,17 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         other_way: container_window::other_way(item),
         can_view: is_viewable(item),
         exports: ModelRc::default(),
-        can_import_openformats: openformats.is_some(),
-        can_edit_text: is_text_file(item) || is_particle_file(item),
-        is_meta: is_meta_file(item),
+        imports: ModelRc::default(),
+        is_video: item.kind == ItemKind::File && browser::is_video(&item.name),
+        is_folder: item.kind == ItemKind::Dir,
+        can_defragment: false,
+        can_edit_text: file_types::edit(item) == Edit::Text,
+        can_edit_particles: is_particle_file(item),
+        is_meta: is_meta_file(item) || file_types::edit(item) == Edit::Xml,
+        can_edit_xml: file_types::edit(item) == Edit::Xml,
         can_duplicate: false,
         marked: false,
-        as_textures: false,
-        as_xml: false,
-        as_models: false,
-        as_audio: false,
-        as_openformats: false,
+        inside_exports: ModelRc::default(),
         on_disk: false,
         can_reveal: false,
         plugin_actions: plugin_actions(item),
@@ -553,6 +565,7 @@ pub(crate) fn set_location(ui: &AppWindow, vpath: &str) {
     ui.set_address(vpath.into());
     ui.set_address_editing(false);
     ui.set_crumbs(ModelRc::new(VecModel::from(crumbs(vpath))));
+    search_ui::folder_shown();
 }
 
 /// The arrow after a place of the address bar was clicked: lists the folders and archives in it, folders first.
@@ -621,6 +634,11 @@ thread_local! {
     static GAME_LABEL: std::cell::RefCell<String> = std::cell::RefCell::new("Game".to_owned());
 }
 
+/// Sets the name of the open game for this thread.
+pub(crate) fn set_game_label(label: &str) {
+    GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
+}
+
 /// The game's short name ("GTA V Enhanced", "RDR2"), for the address bar and headings.
 pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
@@ -636,7 +654,10 @@ pub(crate) fn set_info(ui: &AppWindow, title: &str, path: &str, meta: &Meta, ico
 }
 
 pub(crate) fn set_meta(ui: &AppWindow, meta: &Meta) {
-    let rows: Vec<InfoRow> = meta.iter().map(|(k, v)| InfoRow { key: k.into(), value: v.into() }).collect();
+    // (A row without a key is a note.)
+    let value = |k: &str, v: &str| if k.is_empty() { text(v) } else { v.to_owned() };
+    let row = |(k, v): &(String, String)| InfoRow { key: text(k).into(), value: value(k, v).into() };
+    let rows: Vec<InfoRow> = meta.iter().map(row).collect();
     ui.set_info_rows(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -732,7 +753,7 @@ fn textures_info(l: &Listing, dict: &rage_formats::ytd::TextureDictionary, name:
         name.to_owned(),
         l.vpath.clone(),
         vec![
-            kv("Type", "Texture dictionary"),
+            kv("Type", text("Texture dictionary")),
             kv("Textures", dict.textures.len()),
             note(
                 "Export to DDS… saves the textures as the game has them, with all mipmaps (Extract… does the same); \
@@ -744,7 +765,7 @@ fn textures_info(l: &Listing, dict: &rage_formats::ytd::TextureDictionary, name:
 }
 
 fn audio_rows(awc: &rage_formats::awc::Awc) -> Meta {
-    let mut meta = vec![kv("Type", "Audio container")];
+    let mut meta = vec![kv("Type", text("Audio container"))];
     match &awc.stream_format {
         Some(f) => {
             meta.push(kv("Content", format!("one stream with {} channels", f.channels)));
@@ -764,7 +785,7 @@ fn audio_rows(awc: &rage_formats::awc::Awc) -> Meta {
 /// The rows of a folder on disk or inside an archive (the other locations show their own panel).
 fn archive_rows(location: &Location) -> Meta {
     match location {
-        Location::Disk(p) => vec![kv("Type", "Folder"), kv("On disk", p.display())],
+        Location::Disk(p) => vec![kv("Type", text("Folder")), kv("On disk", p.display())],
         Location::Rpf8(rpf, _) => {
             let h = rpf.header();
             vec![
@@ -783,13 +804,19 @@ fn archive_rows(location: &Location) -> Meta {
                 kv("Archive", rpf.display_name().rsplit('/').next().unwrap_or_default()),
             ];
             meta.extend(crate::preview::rpf9_archive_info(rpf));
-            meta.push(note("Read-only. Extract… saves the files unpacked."));
+            meta.push(note(
+                "The archive is never changed. Imported and replaced files are kept in the mods folder and shown \
+                 here in place of the game's; no mod loader is known yet, so the game does not load them.",
+            ));
             meta
         }
         Location::Gta4(a, _) => {
             let mut meta = vec![kv("Type", "Inside a GTA IV archive")];
             meta.extend(gta4_archive_info(a));
-            meta.push(note("Read-only. Extract… saves files as stored (resources as RSC5 files, like OpenIV)."));
+            meta.push(note(
+                "Changes go into the update folder, or into the archive itself with its original kept, as chosen in \
+                 Settings. Extract… saves files as stored (resources as RSC5 files, like OpenIV).",
+            ));
             meta
         }
         Location::Archive(rpf, _) => vec![

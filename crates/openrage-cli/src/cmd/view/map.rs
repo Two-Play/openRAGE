@@ -291,8 +291,9 @@ pub(crate) fn check_maps(
             let placed = openrage_app::world::scene_entities(w, &xml);
             let missing = placed
                 .iter()
-                .filter(|p| !files.models.contains_key(&p.archetype))
-                .map(|p| p.archetype.clone())
+                .map(|p| openrage_app::world::model_and_colour(&p.archetype).0)
+                .filter(|name| !files.models.contains_key(*name))
+                .map(str::to_owned)
                 .collect();
             Some((placed.len(), missing))
         })

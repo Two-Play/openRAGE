@@ -33,8 +33,11 @@ pub(crate) enum Route {
     Gta6Rejected,
     Gta6Animations,
     Gta6Archives,
+    /// Metadata as XML and back, or resources as extracted files.
+    Gta6Files,
     Gta4ModelsRebuild,
     Gta4Models,
+    Gta4OpenFormats,
     OpenFormats,
     ModelWriter,
     Models,
@@ -58,6 +61,7 @@ pub(crate) enum Route {
     CutscenesNotGta4,
     Gta4AnimationsRebuild,
     Gta4Animations,
+    AnimationsRebuild,
     Animations,
     Rdr2Rebuild,
     Gta4Tables,
@@ -116,13 +120,12 @@ pub(crate) fn route(game: Game, f: Flags) -> Route {
     }
 }
 
-/// GTA VI: archive data, or clip dictionaries; every other flag is an error.
+/// GTA VI: archive data, clip dictionaries, or metadata and extracted files; every other flag is an error.
 fn gta6(f: &Flags) -> Route {
     let others = [
         f.textures,
         f.models,
         f.audio,
-        f.meta,
         f.text,
         f.particles,
         f.collisions,
@@ -130,11 +133,12 @@ fn gta6(f: &Flags) -> Route {
         f.scripts,
         f.media,
         f.cutscenes,
-        f.rebuild,
         f.openformats,
     ];
-    if others.contains(&true) {
+    if others.contains(&true) || (f.animations && (f.meta || f.rebuild)) {
         Route::Gta6Rejected
+    } else if f.meta || f.rebuild {
+        Route::Gta6Files
     } else if f.animations {
         Route::Gta6Animations
     } else {
@@ -144,7 +148,12 @@ fn gta6(f: &Flags) -> Route {
 
 /// GTA IV: its own check for most flags; `--rebuild` without `--textures` rebuilds the tables.
 const GTA4: [Rule; 12] = [
-    or_rebuild(|f| f.models, Route::Gta4Models, Route::Gta4ModelsRebuild),
+    Rule {
+        when: |f| f.models,
+        first: Some((|f| f.openformats, Route::Gta4OpenFormats)),
+        plain: Route::Gta4Models,
+        rebuild: Some(Route::Gta4ModelsRebuild),
+    },
     only(|f| f.audio, Route::Gta4Sounds),
     only(|f| f.media, Route::Media),
     only(|f| f.scripts, Route::Gta4Scripts),
@@ -176,7 +185,7 @@ const GENERAL: [Rule; 12] = [
     only(|f| f.text, Route::Text),
     or_rebuild(|f| f.meta, Route::Meta, Route::MetaRebuild),
     only(|f| f.cutscenes, Route::CutscenesNotGta4),
-    only(|f| f.animations, Route::Animations),
+    or_rebuild(|f| f.animations, Route::Animations, Route::AnimationsRebuild),
     only(|f| f.textures, Route::Textures),
 ];
 /// `--rebuild` with no format to rebuild: an error for GTA V, ...
@@ -265,7 +274,7 @@ mod tests {
     fn gta6_never_reaches_a_check_of_another_game() {
         for bits in 0u32..(1 << 14) {
             let r = route(Game::Gta6, flags(bits));
-            assert!(matches!(r, Route::Gta6Rejected | Route::Gta6Animations | Route::Gta6Archives), "{bits:#b}");
+            assert!(format!("{r:?}").starts_with("Gta6"), "{bits:#b}");
         }
     }
 

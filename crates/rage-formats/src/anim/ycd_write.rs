@@ -1,16 +1,18 @@
 //! Writing clip dictionaries (`.ycd`) of Red Dead Redemption 2: new frames for
 //! the animations of an existing dictionary.
 //!
-//! The template's memory stays as it is, at the same addresses; each replaced
-//! animation gets one new sequence block, appended to the system segment (the
-//! old blocks stay in the file, unused). Track lists, signatures, tags and
-//! every other field stay the template's.
+//! The template's memory stays as it is, at the same addresses. An animation
+//! that keeps its number of frames gets new sequence blocks only for the ones
+//! with a changed frame, and in them only changed channels are encoded anew;
+//! one with another number of frames gets one new block. They are appended to
+//! the system segment (the old blocks stay in the file, unused). Track lists,
+//! signatures, tags and every other field stay the template's.
 //!
 //! A sequence block (layout measured on the game's files):
 //!
 //! * header: `0x00` hash, `0x04` data length, `0x0C` offset of the frames in
 //!   the data, `0x10` offset of the root motion references from the header,
-//!   `0x16` frames, `0x18` bytes per frame, `0x1A` indirect table words,
+//!   `0x16` frames, `0x18` bytes per frame, `0x1A` words of the indirect channels,
 //!   `0x1C` bits of the quantized values of a frame, `0x1E` channel kinds,
 //!   `0x1F` root motion references (position count in the high nibble,
 //!   rotation count in the low one);
@@ -19,23 +21,40 @@
 //!   motion references (kind, component, parameter offset in words, bit in the
 //!   frame) of the mover tracks.
 //!
+//! Animation dictionaries (`.yad`) are what a clip dictionary has inside, as a file: they have the same XML,
+//! without clips.
+//!
 //! The dictionary is found by name: its hash is in the root, in the keys of
 //! the clip map and (as `<name>-<n>`) with each animation dictionary.
+
+use std::ops::Range;
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
-use super::clip::{Animation, BoneTrack, RDR2_VERSION, bad, map_objects, parse_ycd_rdr2};
+use super::clip::{
+    Animation, BoneTrack, Layout, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
+};
 use crate::collision::ybn_write::{Appender, finish_pages};
 
 mod block;
 mod export;
+pub mod gta5;
+pub mod gta6;
+mod local;
 mod xml;
 
-use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
+use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, encode_block};
+
+/// The content of a Red Dead Redemption 2 clip dictionary's XML.
+pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
+    xml::parse(text, RDR2_ROOT)
+}
+
+/// The XML's root element.
+const RDR2_ROOT: &str = "RDR2ClipDictionary";
 
 pub use export::to_xml;
-pub use xml::parse_xml;
 
 const SYS: u64 = Resource::ROOT;
 const MAX_FRAMES: usize = 0xFFF0;
@@ -51,6 +70,13 @@ pub struct Edit {
     pub name: Option<String>,
     pub animations: Vec<NewAnimation>,
     pub clips: Vec<NewClip>,
+}
+
+impl Edit {
+    /// Whether it leaves the name and the clips as they are.
+    fn only_animations(&self) -> bool {
+        self.name.is_none() && self.clips.is_empty()
+    }
 }
 
 /// New frames of one animation of the template.
@@ -69,20 +95,20 @@ pub struct NewAnimation {
 }
 
 /// New name and timing of one clip of the template.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewClip {
     /// Without `pack:/` and `.clip`.
     pub name: String,
     pub parts: Vec<NewPart>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewPart {
     pub duration: f32,
     pub layers: Vec<NewLayer>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewLayer {
     /// The animation the layer is meant for: checked against the template's
     /// layer in the same place, so that timing does not go to another one.
@@ -101,11 +127,22 @@ struct Target {
     name: String,
 }
 
-/// The animation dictionaries embedded in the file.
+/// The animation dictionaries embedded in the file; a `.yad` is one.
 fn animation_dicts(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    if res.version == RDR2_ANIMATIONS {
+        return Ok(vec![SYS]);
+    }
     let list = res.u64(SYS + 0x70)?;
     let count = res.u16(SYS + 0x78)?.min(256) as u64;
     (0..count).map(|i| res.u64(list + i * 16)).collect()
+}
+
+/// The addresses of the clips, which a `.yad` does not have.
+fn clip_addresses(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    if res.version == RDR2_ANIMATIONS {
+        return Ok(Vec::new());
+    }
+    map_objects(res, res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?.into())
 }
 
 /// The entries of a hash map: their address and key.
@@ -130,7 +167,12 @@ fn short_name(name: &str) -> &str {
 fn target_of(res: &Resource, at: u64, key: u64) -> Result<Target, ResourceError> {
     let pointer = res.u64(at + 0x30)?;
     let name = if pointer != 0 { res.string(pointer).unwrap_or_default() } else { String::new() };
-    Ok(Target { at, hash: key as u32, name: short_name(&name).to_owned() })
+    let name = match short_name(&name) {
+        // Without a name it goes by its hash.
+        "" => format!("hash_{:08X}", key as u32),
+        name => name.to_owned(),
+    };
+    Ok(Target { at, hash: key as u32, name })
 }
 
 /// Adds the animations of one dictionary not listed yet.
@@ -162,9 +204,8 @@ fn put(out: &mut Appender, at: u64, bytes: &[u8]) -> Result<(), ResourceError> {
 
 /// The frames of a new animation, after checking it against the template's tracks.
 fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, ResourceError> {
-    let key = |t: &BoneTrack| (t.bone, t.format, t.track);
-    let same =
-        template.tracks.len() == new.tracks.len() && template.tracks.iter().map(key).eq(new.tracks.iter().map(key));
+    let key = |t: &BoneTrack| (t.bone, t.format, t.track, t.bone_hash, t.kind_hash);
+    let same = template.tracks.iter().map(key).eq(new.tracks.iter().map(key));
     if !same || new.values.len() != new.tracks.len() {
         return Err(bad(format!(
             "{}: the tracks (bone, format, kind) must be the template's, in the same order",
@@ -179,7 +220,31 @@ fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, Re
     if !new.values.iter().flatten().flatten().all(|v| v.is_finite()) || !is_time(new.duration) {
         return Err(bad(format!("{}: values must be finite numbers, the duration not negative", new.name)));
     }
+    check_rotations(template, new)?;
     Ok(frames)
+}
+
+/// How far the length of a rotation may be from 1: what rounding makes of it.
+const LENGTH_TOLERANCE: f32 = 1e-3;
+
+/// Refuses new rotations that are none: they would be stored with other numbers than the ones given.
+fn check_rotations(template: &Animation, new: &NewAnimation) -> Result<(), ResourceError> {
+    let rotations = (0..new.tracks.len()).filter(|k| new.tracks[*k].format == 1 && !new.single.contains(k));
+    for k in rotations {
+        let is_new = |f: usize, v: &[f32; 4]| f >= template.frames || template.value(k, f as f32) != Some(*v);
+        let length = |v: &[f32; 4]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let wrong = |(f, v): &(usize, &[f32; 4])| (length(v) - 1.0).abs() > LENGTH_TOLERANCE && is_new(*f, v);
+        if let Some((f, v)) = new.values[k].iter().enumerate().find(wrong) {
+            return Err(bad(format!(
+                "{}: track {k} (bone {}), frame {f}: the squares of x, y, z and w of a rotation must add up to 1, \
+                 not {}",
+                new.name,
+                new.tracks[k].bone_text(),
+                length(v) * length(v)
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What a new block keeps of the animation's first block.
@@ -187,19 +252,44 @@ fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceErro
     if res.u16(at + 0x58)? == 0 {
         return Err(bad(format!("{name}: the template animation has no sequence block")));
     }
-    let old = res.u64(res.u64(at + 0x50)?)?;
+    block_at(res, res.u64(res.u64(at + 0x50)?)?, Layout::Rdr2)
+}
+
+/// What a new block keeps of the block at `old`.
+fn block_at(res: &Resource, old: u64, layout: Layout) -> Result<BlockId, ResourceError> {
     let id = BlockId { hash: res.u32(old)?, unknown: res.u16(old + 0x14)?, kinds: res.u8(old + 0x1E)? };
-    if usize::from(id.kinds) != KINDS {
+    if layout == Layout::Rdr2 && usize::from(id.kinds) != KINDS {
         return Err(bad("a sequence block with an unknown number of channel kinds"));
     }
     Ok(id)
 }
 
-/// Appends the new sequence block of an animation and points the animation to it.
+/// Writes what `new` changes of the animation `target`.
+fn write_changes(out: &mut Appender, res: &Resource, target: &Target, new: &NewAnimation) -> Result<(), ResourceError> {
+    let at = target.at;
+    check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
+    let old = frames_of(res, target)?;
+    if has_same_frames(&old, new) {
+        return put(out, at + 0x28, &new.duration.to_le_bytes());
+    }
+    let Some(blocks) = local::changed_blocks(res, at, &old, new, Layout::Rdr2)? else {
+        return write_animation(out, res, at, new);
+    };
+    let mut longest = res.u32(at + 0x48)?;
+    for (slot, block) in blocks {
+        longest = longest.max(block.len() as u32);
+        let address = out.add(&block);
+        out.put_u64(slot, address);
+    }
+    put(out, at + 0x48, &longest.to_le_bytes())?;
+    put(out, at + 0x28, &new.duration.to_le_bytes())
+}
+
+/// Appends one new sequence block with all frames of an animation and points the animation to it.
 fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimation) -> Result<(), ResourceError> {
     let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
     let id = block_id(res, at, &new.name)?;
-    let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id)?;
+    let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id, KINDS)?;
     let size = block.len() as u32;
     let address = out.add(&block);
     out.put_u64(res.u64(at + 0x50)?, address);
@@ -373,8 +463,7 @@ fn set_dictionary_hash(entries: &mut [(u64, u64)], hash: u32) {
 fn write_clips(out: &mut Appender, res: &Resource, edit: &Edit) -> Result<(), ResourceError> {
     let (buckets, count) = (res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?);
     let mut entries = map_entries(res, buckets, count)?;
-    let clips = map_objects(res, buckets, count.into())?;
-    for (clip, new) in match_clips(res, &clips, &edit.clips)? {
+    for (clip, new) in match_clips(res, &clip_addresses(res)?, &edit.clips)? {
         let hash = write_clip(out, res, clip, new)?;
         set_clip_hash(res, &mut entries, clip, hash)?;
     }
@@ -393,11 +482,15 @@ fn find_target<'a>(targets: &'a [Target], name: &str) -> Result<&'a Target, Reso
     })
 }
 
-/// The template's memory with the dictionary's new name hashes, after checking that it is one.
-fn renamed(template: &Resource, name: Option<&str>) -> Result<Vec<u8>, ResourceError> {
-    if template.version != RDR2_VERSION || !template.graphics.is_empty() {
-        return Err(bad("the template is not a Red Dead Redemption 2 clip dictionary"));
+fn check_template(template: &Resource) -> Result<(), ResourceError> {
+    if !is_rdr2_animation(template.version) || !template.graphics.is_empty() {
+        return Err(bad("the template is not a Red Dead Redemption 2 clip or animation dictionary"));
     }
+    Ok(())
+}
+
+/// The template's memory with the dictionary's new name hashes.
+fn renamed(template: &Resource, name: Option<&str>) -> Result<Vec<u8>, ResourceError> {
     let mut system = template.system.clone();
     if let Some(name) = name {
         replace_words(&mut system, &renames(template, name)?);
@@ -405,27 +498,122 @@ fn renamed(template: &Resource, name: Option<&str>) -> Result<Vec<u8>, ResourceE
     Ok(system)
 }
 
-/// The template (a Red Dead Redemption 2 `.ycd`) with the edit applied.
-/// Animations of the template the edit does not name stay as they are.
+/// Whether an animation has something to write.
+fn writable(a: &NewAnimation) -> bool {
+    !a.tracks.is_empty() && a.values.iter().all(|v| !v.is_empty())
+}
+
+/// The values of track `k` to the bit, without the components it does not have (they are not in the XML).
+fn track_bits(a: &NewAnimation, k: usize, single: bool, frames: Range<usize>) -> Vec<[u32; 4]> {
+    let count = if single { 1 } else { export::components(a.tracks[k].format).unwrap_or(4) };
+    a.values[k][frames].iter().map(|v| std::array::from_fn(|i| if i < count { v[i].to_bits() } else { 0 })).collect()
+}
+
+/// Whether `new` has the frames the template has: writing it again would only store them less exactly.
+fn is_unchanged(template: &NewAnimation, new: &NewAnimation) -> bool {
+    template.duration == new.duration && has_same_frames(template, new)
+}
+
+fn has_same_frames(template: &NewAnimation, new: &NewAnimation) -> bool {
+    let key = |t: &BoneTrack| (t.bone, t.format, t.track);
+    let same_track = |k: usize| {
+        let single = template.single.contains(&k) && new.single.contains(&k);
+        let all = |a: &NewAnimation| track_bits(a, k, single, 0..a.values[k].len());
+        all(template) == all(new)
+    };
+    template.tracks.iter().map(key).eq(new.tracks.iter().map(key))
+        && template.values.len() == new.values.len()
+        && (0..template.values.len()).all(same_track)
+}
+
+/// `edit` without the animations and clips that are the template's own.
+fn changes(template: &Resource, targets: &[Target], edit: &Edit) -> Result<Edit, ResourceError> {
+    let mut out = Edit { name: edit.name.clone(), ..Default::default() };
+    for new in &edit.animations {
+        if !is_unchanged(&frames_of(template, find_target(targets, &new.name)?)?, new) {
+            out.animations.push(new.clone());
+        }
+    }
+    for (clip, new) in match_clips(template, &clip_addresses(template)?, &edit.clips)? {
+        if export::clip_of(template, clip).ok().as_ref() != Some(new) {
+            out.clips.push(new.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The template (a Red Dead Redemption 2 `.ycd` or `.yad`) with the edit applied.
+/// Animations of the template the edit does not name stay as they are, as do those it does not change.
 pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError> {
+    check_template(template)?;
+    if template.version == RDR2_ANIMATIONS && edit.name.is_some() {
+        return Err(bad("an animation dictionary does not hold its name, so it cannot be renamed"));
+    }
+    let edit = changes(template, &targets(template)?, edit)?;
+    if edit.only_animations() && edit.animations.is_empty() {
+        return Ok(template.clone());
+    }
+    let written = write_with(template, &edit, write_changes)?;
+    check_written(template, &written, &edit)?;
+    Ok(written)
+}
+
+/// Checks that what changed reads back as it was given, as exactly as the file can hold it.
+fn check_written(template: &Resource, written: &Resource, edit: &Edit) -> Result<(), ResourceError> {
+    let targets = targets(template)?;
+    let mut lost = edit.only_animations();
+    for new in &edit.animations {
+        let target = find_target(&targets, &new.name)?;
+        let read = super::clip::read_animation_rdr2(written, target.at)?;
+        if let Some(d) = difference(new, &read) {
+            return Err(bad(format!("this cannot be stored as given: {d}")));
+        }
+        lost &= is_unchanged(&frames_of(template, target)?, &frames_of(written, target)?);
+    }
+    if lost {
+        return Err(lost_change());
+    }
+    Ok(())
+}
+
+fn lost_change() -> ResourceError {
+    bad("the change is smaller than the steps the values are stored in, so it would be lost")
+}
+
+/// [`write_rdr2`] with everything the edit has, also what is in the template as it is.
+fn write_all(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError> {
+    write_with(template, edit, |out, res, target, new| write_animation(out, res, target.at, new))
+}
+
+/// How an animation is written.
+type Writer = fn(&mut Appender, &Resource, &Target, &NewAnimation) -> Result<(), ResourceError>;
+
+fn write_with(template: &Resource, edit: &Edit, write: Writer) -> Result<Resource, ResourceError> {
     let mut out = Appender { system: renamed(template, edit.name.as_deref())? };
     let targets = targets(template)?;
     for new in &edit.animations {
-        write_animation(&mut out, template, find_target(&targets, &new.name)?.at, new)?;
+        write(&mut out, template, find_target(&targets, &new.name)?, new)?;
     }
-    write_clips(&mut out, template, edit)?;
+    if template.version != RDR2_ANIMATIONS {
+        write_clips(&mut out, template, edit)?;
+    }
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: Vec::new() })
 }
 
-/// The frames of one animation of the template.
+/// The frames of one animation of the template, with the tracks stored as one static float.
 fn frames_of(res: &Resource, target: &Target) -> Result<NewAnimation, ResourceError> {
-    let a = super::clip::read_animation_rdr2(res, target.at)?;
+    let frames = frames_from(super::clip::read_animation_rdr2(res, target.at)?, &target.name);
+    let single = single_float_tracks(res, target.at, frames.tracks.len())?;
+    Ok(NewAnimation { single, ..frames })
+}
+
+/// The frames of an animation that was read.
+fn frames_from(a: Animation, name: &str) -> NewAnimation {
     let values = (0..a.tracks.len())
         .map(|k| (0..a.frames).map(|f| a.value(k, f as f32).unwrap_or_default()).collect())
         .collect();
-    let name = target.name.clone();
-    Ok(NewAnimation { name, duration: a.duration, tracks: a.tracks, values, single: Vec::new() })
+    NewAnimation { name: name.to_owned(), duration: a.duration, tracks: a.tracks, values, single: Vec::new() }
 }
 
 /// Every animation of a dictionary as frames, for writing it anew.
@@ -433,15 +621,31 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// The cosine of half of 1.5 degrees: how far off a rotation may read back.
-const MIN_ROTATION_DOT: f32 = 0.999_914;
+/// How far a rotation may read back from what was written: in degrees, and in each component.
+const MAX_ANGLE: f64 = 0.1;
+const MAX_COMPONENT: f64 = 1e-3;
 
-/// Whether a value reads back as written: within the quantization step for
-/// vectors and floats, within an angle for quaternions.
+/// The angle between two rotations in degrees, and the most a component differs. (With all signs turned a rotation is
+/// the same.)
+fn rotation_error(a: [f32; 4], b: [f32; 4]) -> (f64, f64) {
+    let (a, b) = (a.map(f64::from), b.map(f64::from));
+    let turned = a.iter().zip(&b).map(|(a, b)| a * b).sum::<f64>() < 0.0;
+    let apart: [f64; 4] = std::array::from_fn(|i| if turned { a[i] + b[i] } else { a[i] - b[i] });
+    let chord = apart.iter().map(|d| d * d).sum::<f64>().sqrt();
+    let angle = 4.0 * (chord / 2.0).min(1.0).asin();
+    (angle.to_degrees(), apart.iter().fold(0.0, |far, d| d.abs().max(far)))
+}
+
+/// Whether a rotation reads back as the one written.
+fn is_close_rotation(a: [f32; 4], b: [f32; 4]) -> bool {
+    let (angle, component) = rotation_error(block::normalize(a), block::normalize(b));
+    angle <= MAX_ANGLE && component <= MAX_COMPONENT
+}
+
+/// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
-        let (a, b) = (canonical(a), canonical(b));
-        return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() >= MIN_ROTATION_DOT;
+        return is_close_rotation(a, b);
     }
     let components = match format {
         0 => 3,
@@ -455,11 +659,13 @@ fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
 /// The first difference between the frames written and those read back.
 fn difference(written: &NewAnimation, read: &Animation) -> Option<String> {
     for (k, (track, values)) in written.tracks.iter().zip(&written.values).enumerate() {
+        // (Of one float only that one counts.)
+        let format = if written.single.contains(&k) { 2 } else { track.format };
         let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
         values.iter().flat_map(|v| &v[..3]).for_each(|&v| (low, high) = (low.min(v), high.max(v)));
         for (f, &value) in values.iter().enumerate() {
             let back = read.value(k, f as f32).unwrap_or_default();
-            if !close(track.format, value, back, high - low) {
+            if !close(format, value, back, high - low) {
                 return Some(format!("{} track {k} frame {f}: {value:?} read back as {back:?}", written.name));
             }
         }
@@ -467,34 +673,57 @@ fn difference(written: &NewAnimation, read: &Animation) -> Option<String> {
     None
 }
 
-/// The file with every animation written anew from its own frames, and what was written where.
-fn rewrite(res: &Resource) -> Result<(Resource, Vec<(u64, NewAnimation)>), ResourceError> {
-    let mut out = Appender { system: res.system.clone() };
-    let mut animations = Vec::new();
-    for target in targets(res)? {
-        let new = frames_of(res, &target)?;
-        if !new.tracks.is_empty() && new.values.iter().all(|v| !v.is_empty()) {
-            write_animation(&mut out, res, target.at, &new)?;
-            animations.push((target.at, new));
-        }
+/// Checks that `edit`, the file's own XML, changes nothing.
+fn check_unchanged(res: &Resource, edit: &Edit) -> Result<(), ResourceError> {
+    if write_rdr2(res, edit)?.system != res.system {
+        return Err(bad("the unchanged XML changes something"));
     }
-    finish_pages(&mut out.system)?;
-    Ok((Resource { version: res.version, system: out.system, graphics: Vec::new() }, animations))
+    Ok(())
 }
 
-/// Writes every animation of the file anew from its own frames and checks that
-/// it reads back the same; returns how many were written.
-pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
-    let (written, animations) = rewrite(res)?;
-    parse_ycd_rdr2(&written)?;
-    for (at, new) in &animations {
-        let read = super::clip::read_animation_rdr2(&written, *at)?;
-        if let Some(text) = difference(new, &read) {
-            return Err(bad(text));
+/// Checks that a changed duration of the first animation in `edit`, the file's own XML, is the only thing that
+/// reads differently.
+fn check_one_change(res: &Resource, mut edit: Edit) -> Result<(), ResourceError> {
+    let Some(first) = edit.animations.first_mut() else { return Ok(()) };
+    first.duration += 1.0;
+    let (name, duration) = (first.name.clone(), first.duration);
+    let written = write_rdr2(res, &edit)?;
+    let (before, after) = (animations_of(res)?, animations_of(&written)?);
+    let targets = targets(res)?;
+    let changed = find_target(&targets, &name)?.at;
+    for ((target, old), new) in targets.iter().zip(&before).zip(&after) {
+        let same = if target.at == changed { new.duration == duration } else { is_unchanged(old, new) };
+        if !same {
+            return Err(bad(format!("{}: reads differently after another animation was changed", target.name)));
         }
     }
-    export::check_round_trip(res)?;
-    Ok(animations.len())
+    Ok(())
+}
+
+/// Takes the file through its XML and checks that this changes nothing, and that every clip and animation written
+/// anew from that XML reads back the same; returns how many animations were written.
+pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
+    let edit = parse_xml(&to_xml(res, None)?)?;
+    check_unchanged(res, &edit)?;
+    check_one_change(res, edit.clone())?;
+    let written = write_all(res, &edit)?;
+    let clips = |res: &Resource| parse_ycd(res).map(|d| format!("{:?}", d.clips));
+    if clips(res)? != clips(&written)? {
+        return Err(bad("the clips changed on the way through XML"));
+    }
+    let mut count = 0;
+    for target in targets(res)? {
+        let old = frames_of(res, &target)?;
+        if writable(&old) {
+            count += 1;
+            let read = super::clip::read_animation_rdr2(&written, target.at)?;
+            difference(&old, &read).map_or(Ok(()), |d| Err(bad(format!("through XML: {d}"))))?;
+        }
+    }
+    if count != edit.animations.len() {
+        return Err(bad("an animation is not in the XML"));
+    }
+    Ok(count)
 }
 
 #[cfg(test)]

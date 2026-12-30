@@ -176,3 +176,37 @@ fn normals_of_a_different_count_and_zero_normals_are_kept() {
     skin_mesh(&mut mesh, &lifted());
     assert_eq!(mesh.normals, [[0.0; 3], [0.0, 0.0, 1.0]]);
 }
+
+/// A coat tail of RDR2: one vertex on the spine, two of the simulated cloth, whose other indices and weights are
+/// places in the cloth.
+fn coat() -> Mesh {
+    let mut mesh = triangle(0);
+    mesh.positions = vec![[0.0, 0.0, 1.4], [0.0, 0.1, 0.9], [0.0, 0.1, 0.8]];
+    mesh.bone_tags = vec![2, 0];
+    mesh.bone_indices = vec![[0, 1, 0, 0], [255, 1, 0, 64], [255, 0, 89, 70]];
+    mesh.bone_weights = vec![[0.75, 0.25, 0.0, 0.0], [0.4, 0.6, 0.0, 0.5], [0.0, 0.5, 0.5, 0.6]];
+    mesh
+}
+
+#[test]
+fn simulated_cloth_of_rdr2_hangs_on_the_nearest_body_bones() {
+    let mut parts = vec![("coat".to_owned(), drawable(vec![shader(joaat("other"), &[])], vec![coat()]))];
+    fit_to_skeleton(&mut parts, &body());
+    let mesh = &parts[0].1.meshes[0];
+    assert_eq!((mesh.bone_indices[0], mesh.bone_weights[0]), ([2, 0, 2, 2], [0.75, 0.25, 0.0, 0.0]));
+    let segments = body_segments(&body());
+    for i in 1..3 {
+        assert_eq!((mesh.bone_indices[i], mesh.bone_weights[i]), nearest_bones(&segments, mesh.positions[i]));
+    }
+}
+
+#[test]
+fn only_an_index_no_list_of_bones_reaches_marks_cloth() {
+    let mut mesh = coat();
+    mesh.bone_tags = (0..256).map(|i| if i == 255 { 5 } else { 2 }).collect();
+    mesh.bone_indices = vec![[255, 0, 0, 0]; 3];
+    mesh.bone_weights = vec![[1.0, 0.0, 0.0, 0.0]; 3];
+    let mut parts = vec![("part".to_owned(), drawable(vec![shader(joaat("other"), &[])], vec![mesh]))];
+    fit_to_skeleton(&mut parts, &body());
+    assert_eq!(parts[0].1.meshes[0].bone_indices, [[5, 2, 2, 2]; 3]);
+}

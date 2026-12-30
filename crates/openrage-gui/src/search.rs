@@ -39,6 +39,10 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
                 ui.set_index_status(text.into());
                 ui.set_index_running(false);
                 ui.set_index_stopped(stopped);
+                // The collection was stopped or failed: nobody is to wait for it.
+                if lacks_caches(&game_dir) {
+                    crate::assets_ui::names_collected(&ui);
+                }
             }
         });
     });
@@ -68,6 +72,8 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
                 rebuild_tree(&ui);
                 let shown = ui.get_address().to_string();
                 show_nearest(&ui, shown);
+                // The same goes for the catalogues.
+                crate::assets_ui::names_collected(&ui);
             }
         });
     }
@@ -82,6 +88,16 @@ fn show_nearest(ui: &AppWindow, path: String) {
     }
     let parent = path.rsplit_once('/').map_or(String::new(), |(p, _)| p.to_owned());
     navigate_or(ui, &path, false, |_| {}, move |ui, _| show_nearest(ui, parent));
+}
+
+/// Whether what RDR2's archives do not name is being collected for the game in `dir`.
+pub(crate) fn collects_names(dir: &Path) -> bool {
+    with_app(|a| a.index_running.as_ref().is_some_and(|(running, _)| running == dir)) && lacks_caches(dir)
+}
+
+fn lacks_caches(dir: &Path) -> bool {
+    openrage_app::assets::game_of(dir) == Some(Game::Rdr2)
+        && openrage_app::rdr2::collect::Caches::of(dir).is_some_and(|caches| caches.missing())
 }
 
 type IndexRun = (PathBuf, Option<Arc<GtaVKeys>>, Arc<AtomicBool>);
@@ -188,6 +204,9 @@ pub(crate) fn stop_index_update(ui: &AppWindow) {
     }
 }
 
+/// How many hits are listed at most. The names of one kind of file can be tens of thousands (the maps of GTA V).
+const MAX_HITS: usize = 25_000;
+
 /// What a search found and whether the index was complete, or why it failed.
 pub(crate) type Found = Result<(rage_index::SearchResults, bool), String>;
 
@@ -212,7 +231,7 @@ pub(crate) fn search_then(
             .ok_or_else(|| "no cache directory".to_owned())
             .and_then(|p| Index::open(&p).map_err(|e| e.to_string()))
             .and_then(|idx| {
-                let results = idx.search(&query, 1000, language.as_deref()).map_err(|e| e.to_string())?;
+                let results = idx.search(&query, MAX_HITS, language.as_deref()).map_err(|e| e.to_string())?;
                 // What is indexed already can be searched meanwhile.
                 let complete = idx.is_complete().unwrap_or(true);
                 if !complete && results.hits.is_empty() {
@@ -270,11 +289,14 @@ pub(crate) fn show_search_results(
 // ---------------------------------------------------------------------------
 // Mods
 
-/// The files of the mods folder by their lower-case path in the game.
+/// The files of the mods folder by their lower-case path in the game, and by the one in the game folder, by which the
+/// search finds them.
 type ModFiles = std::collections::HashMap<String, rage_mods::ModFileKind>;
 
 fn mod_files(game_dir: &Path) -> ModFiles {
-    rage_mods::scan(game_dir).into_iter().map(|f| (f.rel.to_ascii_lowercase(), f.kind)).collect()
+    let own = |f: &rage_mods::ModFile| Some(f.path.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/"));
+    let both = |f: rage_mods::ModFile| [own(&f), Some(f.rel)].into_iter().flatten().map(move |path| (path, f.kind));
+    rage_mods::scan(game_dir).into_iter().flat_map(both).map(|(path, kind)| (path.to_ascii_lowercase(), kind)).collect()
 }
 
 /// Whether a hit comes from the mods folder: it is one of its files, or inside one (an archive).

@@ -6,6 +6,7 @@ use rage_resource::ResourceError;
 use roxmltree::{Document, Node};
 
 use super::super::clip::{BoneTrack, bad};
+use super::super::clip6::track_of;
 use super::{Edit, MAX_FRAMES, NewAnimation, NewClip, NewLayer, NewPart, short_name};
 
 type XmlNode<'a, 'i> = Node<'a, 'i>;
@@ -163,6 +164,19 @@ fn sequences_overlap(animation: XmlNode, sequences: &[XmlNode]) -> Result<bool, 
     }
 }
 
+/// The channels of track `k` in a sequence of so many frames, which must fit both.
+fn track_channels(node: XmlNode, k: usize, track: &BoneTrack, frames: usize) -> Result<Vec<Source>, ResourceError> {
+    let channels = items(node, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
+    let who = format!("track {k} (bone {})", track.bone_text());
+    if channels.iter().any(|c| matches!(c, Source::Frames(v) if v.len() > frames)) {
+        return Err(bad(format!("XML: {who} has more values than {frames} frames")));
+    }
+    if !is_single(&channels) && !channels_fit(&channels, track.format) {
+        return Err(bad(format!("XML: {who} has channels that do not fit TypeId {}", track.format)));
+    }
+    Ok(channels)
+}
+
 /// The frames of one sequence, added to `values` without the first `skip`; the
 /// tracks given as one static float are added to `single`.
 fn read_sequence(
@@ -179,23 +193,25 @@ fn read_sequence(
         return Err(bad("XML: a sequence needs one track per bone id and a sensible frame count"));
     }
     for (k, (track, out)) in nodes.into_iter().zip(values).enumerate() {
-        let channels = items(track, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
-        if is_single(&channels) {
-            if !single.contains(&k) {
-                single.push(k);
-            }
-        } else if !channels_fit(&channels, tracks[k].format) {
-            return Err(bad(format!(
-                "XML: track {k} (bone {}) has channels that do not fit TypeId {}",
-                tracks[k].bone, tracks[k].format
-            )));
+        let channels = track_channels(track, k, &tracks[k], frames)?;
+        if is_single(&channels) && !single.contains(&k) {
+            single.push(k);
         }
         out.extend((skip..frames).map(|f| value_at(&channels, f)));
     }
     Ok(())
 }
 
+/// The hash (`0x` and hexadecimal digits) in the `value` of the child `tag`; `None` for another value.
+fn hash(node: XmlNode, tag: &str) -> Option<u32> {
+    u32::from_str_radix(child(node, tag)?.attribute("value")?.strip_prefix("0x")?, 16).ok()
+}
+
 fn read_track(node: XmlNode) -> Result<BoneTrack, ResourceError> {
+    if let Some((bone_hash, kind_hash)) = hash(node, "BoneId").zip(hash(node, "TrackId")) {
+        let format = number(node, "TypeId", 0.0)? as u8;
+        return Ok(BoneTrack { bone: 0, format, track: track_of(kind_hash), bone_hash, kind_hash });
+    }
     Ok(BoneTrack {
         bone: number(node, "BoneId", 0.0)? as u16,
         track: number(node, "TrackId", 0.0)? as u8,
@@ -247,12 +263,12 @@ fn read_clip(node: XmlNode) -> Result<NewClip, ResourceError> {
     Ok(NewClip { name: short_name(text(node, "Name")?).to_owned(), parts })
 }
 
-/// The content of a clip dictionary's XML.
-pub fn parse_xml(xml: &str) -> Result<Edit, ResourceError> {
+/// The content of a clip dictionary's XML with the root element `tag`.
+pub(super) fn parse(xml: &str, tag: &str) -> Result<Edit, ResourceError> {
     let doc = Document::parse(xml).map_err(|e| bad(format!("XML: {e}")))?;
     let root = doc.root_element();
-    if !root.has_tag_name("RDR2ClipDictionary") {
-        return Err(bad("XML: not a Red Dead Redemption 2 clip dictionary (<RDR2ClipDictionary>)"));
+    if !root.has_tag_name(tag) {
+        return Err(bad(format!("XML: not a clip dictionary of this game (<{tag}>)")));
     }
     let clips = items(root, "Clips").map(read_clip).collect::<Result<_, _>>()?;
     let animations = child(root, "AnimDict")

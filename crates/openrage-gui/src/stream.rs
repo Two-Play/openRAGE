@@ -39,6 +39,9 @@ pub struct Plan {
     pub draw: HashMap<u32, Vec<Mat4>>,
     /// Models not loaded yet, the most wanted first.
     pub wanted: Vec<u32>,
+    /// Loaded models that are not drawn yet because others they are shown with are still loading:
+    /// they are not idle.
+    pub waiting: Vec<u32>,
     /// There is more to read before all is known.
     pub more: bool,
     /// GTA VI: the level of detail each drawn model is placed as.
@@ -221,6 +224,8 @@ fn material_look(
         l.tint[3] = crate::gpu::LAMP;
     } else if kind.wet_tracks && rage_formats::shaders::is_wetness(slot.name_hash) {
         l.tint[3] = crate::gpu::WET;
+    } else if rage_formats::shaders::is_backdrop(slot.name_hash) {
+        l.tint[3] = crate::gpu::BACKDROP;
     }
 }
 
@@ -269,7 +274,7 @@ impl Source for Whole {
         let more = read_close_files(&self.lod, &mut self.close, &near);
         let cut = self.lod.cut_as(self.levels, eye, *range, (loaded, failed), self.close.values());
         self.afar = cut.wanted[cut.near..].iter().copied().collect();
-        Plan { draw: cut.draw, wanted: cut.wanted, more, levels: cut.levels }
+        Plan { draw: cut.draw, wanted: cut.wanted, more, levels: cut.levels, ..Plan::default() }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
@@ -329,6 +334,11 @@ impl Worker {
         self.turn += 1;
         let (models, failed) = (&self.models, &self.failed);
         let plan = source.plan(from, &|m| models.contains_key(&m), &|m| failed.contains(&m));
+        for m in &plan.waiting {
+            if let Some(kept) = self.models.get_mut(m) {
+                kept.drawn = self.turn;
+            }
+        }
         let (mut drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
         if self.level_colours {
             colour_levels(&mut drawn, &plan.levels, |preview| {

@@ -121,6 +121,15 @@ fn the_decal_of_wet_mud_is_wetness_only_where_the_game_means_that() {
 }
 
 #[test]
+fn the_land_around_rdr2s_world_is_a_backdrop() {
+    let mut model = preview("out_c_05_hd_13_lod", &[(WALL_SHADER, true)]);
+    assert_eq!(scene_look(&model, true).materials[0].tint, [1.0; 4], "other materials are drawn as ever");
+    Arc::get_mut(&mut model).unwrap().loaded.materials[0].name_hash = 0x3614_acb6;
+    let look = scene_look(&model, true);
+    assert_eq!(look.materials[0].tint, [1.0, 1.0, 1.0, crate::gpu::BACKDROP]);
+}
+
+#[test]
 fn an_untextured_material_is_a_plain_grey() {
     let look = scene_look(&plain_preview(), true);
     assert_eq!(look.materials[0].tint, [0.45, 0.45, 0.44, 1.0]);
