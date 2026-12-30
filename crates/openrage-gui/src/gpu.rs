@@ -682,7 +682,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     let white = vec3<f32>(1.0);
     let under = base.rgb * i.tint * mix(white, i.paint.rgb, min(i.paint.a * 2.0, 1.0));
-    let over = layer.rgb * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
+    // The palette of a sign in GTA VI colours both layers (see `Ground::Dyed`).
+    let dye = select(white, i.tint, i.shading.z > 0.1 && i.shading.z < 0.25);
+    let over = layer.rgb * dye * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
     var colour = mix(under, over, layer.a * i.shading.y);
     if (tinted) {
         colour = tinted_terrain_colour(i, ux, uy, vx, vy);
@@ -694,6 +696,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let mode = globals.below.w;
     if (mode > 0.5) {
         return vec4<f32>(shading_mode(i, n, colour, mode), base.a);
+    }
+    if (globals.up.w > 0.5 && globals.right.w < 0.5 && abs(i.kind - LAMP) < 0.5) {
+        // It is on: no light of the studio changes it.
+        return vec4<f32>(colour, base.a);
     }
     if (globals.up.w > 0.5 && globals.right.w < 0.5) {
         return vec4<f32>(studio(i, n, colour, shine, base.a), base.a);
@@ -1736,6 +1742,11 @@ impl Assembly<'_> {
             _ if terrain && self.materials.far(part.drawable, mesh.shader) => Ground::FarLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
+            _ if shader
+                .is_some_and(|s| s.tint.is_some() && rage_formats::shaders::GTA6_SIGNS.contains(&s.name_hash)) =>
+            {
+                Ground::Dyed
+            }
             _ => Ground::No,
         };
         // Glass is blended over what lies behind it, as decals are.
@@ -1916,6 +1927,9 @@ enum Ground {
     No,
     /// Something repeats over it (see [`openrage_app::render::Materials::ground`]).
     Repeated,
+    /// None, but the palette of its shader colours its second layer too (see
+    /// [`rage_formats::shaders::GTA6_SIGNS`]).
+    Dyed,
     /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
     Layers,
     /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
@@ -1956,8 +1970,16 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
         amount = (mesh.colors[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
     }
-    [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
+    let mark = match ground {
+        Ground::Repeated => 128,
+        Ground::Dyed => DYED,
+        _ => 0,
+    };
+    [sky, mark, other, amount]
 }
+
+/// The mark of [`Ground::Dyed`] in the second value of the shading: below that of any ground (0.25 of the whole).
+const DYED: u8 = 38;
 
 /// The mark of RDR2 terrain in the second value of the shading: above
 /// that of other ground (0.75 of the whole), below that of GTA V's terrain
@@ -2977,6 +2999,7 @@ mod tests {
         assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
         assert!((0.8..0.95).contains(&mark(super::MASKED)));
         assert!((0.95..0.98).contains(&mark(super::FAR_TERRAIN)));
+        assert!(mark(super::DYED) > 0.1 && mark(super::DYED) < 0.25, "no ground");
     }
 
     #[test]
