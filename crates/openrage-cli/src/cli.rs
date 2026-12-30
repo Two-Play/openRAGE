@@ -751,6 +751,10 @@ pub(crate) enum Command {
     /// (values, names, copies of effects) to a loose file. Needs no game folder.
     #[command(subcommand)]
     Ypt(YptCommand),
+    /// Red Dead Redemption 2 loose resource files (RSC8: .ypt, .ytd, .ydr, ...): get the
+    /// decompressed pages to work on them with other tools, and pack them again. Needs no game folder.
+    #[command(subcommand)]
+    Resource(ResourceCommand),
     /// GTA V DLC packs of your own: `dlc.rpf` with setup2.xml and content.xml,
     /// added to dlclist.xml so the game loads it.
     #[command(subcommand)]
@@ -1078,6 +1082,31 @@ pub(crate) struct PackageArgs {
     /// A PNG shown with the package.
     #[arg(long, value_name = "PNG")]
     pub(crate) icon: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ResourceCommand {
+    /// Write the decompressed pages (virtual, then physical) and, next to them, `<OUT>.json` with the header.
+    Unpack {
+        file: PathBuf,
+        /// The file the pages go into.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Make a resource file from pages and their header.
+    Pack {
+        /// The pages; their length must be the one the page flags ask for.
+        raw: PathBuf,
+        /// The resource file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// The header: `version`, `virtualFlags`, `physicalFlags`. Default: `<RAW>.json`.
+        #[arg(long)]
+        meta: Option<PathBuf>,
+        /// Write the pages uncompressed instead of in Oodle "stored" blocks.
+        #[arg(long)]
+        no_oodle: bool,
+    },
 }
 
 #[derive(Subcommand)]

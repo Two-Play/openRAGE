@@ -166,6 +166,9 @@ fn run() -> Result<()> {
     if let Command::Ypt(cmd) = &cli.command {
         return cmd_ypt(cmd);
     }
+    if let Command::Resource(cmd) = &cli.command {
+        return cmd_resource(cmd);
+    }
     // New archives need no game; inside its folder they go into the mods folder.
     if let Command::Archive(cmd) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
@@ -252,6 +255,7 @@ fn run() -> Result<()> {
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
+        | Command::Resource(_)
         | Command::Licenses { .. } => {
             unreachable!()
         }
