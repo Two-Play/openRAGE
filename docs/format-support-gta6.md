@@ -108,16 +108,17 @@ fit the audio. Four files are laid out in another way.
 
 <a id="clips"></a>
 **Clips.** The XML is that of the other games with the root `GTA6ClipDictionary`; bones
-and what a track moves are hashes of names. In a changed animation all
-tracks without a change keep their bytes, and a changed one keeps the stored numbers of its
-other frames; where its steps are too coarse for the new value they are halved until they are
-not. A curve that is packed is stored unpacked with the same steps, which takes more room. A new value is
-stored to 0.00005 or a hundredth of its change, whichever is less. Refused are rotations whose squares do not add up to 1, more values than frames,
-and changes too small to be stored. With another number of frames everything is stored in
-those fine steps. A longer animation gets as many blocks of up to 96 KB as the old
-one had at the most, as each has a hash whose meaning is not known. Tags and properties
-of clips (sounds, footsteps, …) are not in the XML and stay as they were, also when the
-timing changes.
+and what a track moves are hashes of names. In a changed animation all tracks without a
+change keep their bytes, and a changed one keeps the stored numbers of its other frames;
+where its steps are too coarse for the new value they are halved until they are not. A
+curve that is packed is stored unpacked with the same steps, which takes more room. A
+new value is stored to 0.00005 or a hundredth of its change, whichever is less. Refused
+are rotations whose squares do not add up to 1, more values than frames, and changes too
+small to be stored. With another number of frames everything is stored anew in steps of
+a millionth. A longer animation gets as many blocks of up to 96 KB as the old one had at
+the most, as each has a hash whose meaning is not known; one that would need more room
+is refused. Tags and properties of clips (sounds, footsteps, …) are not in the XML and
+stay as they were, also when the timing changes.
 
 Moving the vertices of a model makes the boxes and spheres that enclose them
 larger by as much, and switches off culling clusters by the direction of their
