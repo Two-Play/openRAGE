@@ -336,11 +336,17 @@ pub(crate) fn reset_preview(ui: &AppWindow) {
     });
 }
 
-/// The preview a file gets for its type alone.
-fn file_preview(name: &str) -> Option<SpecialPreview> {
+/// The preview a file gets for its type alone; GTA IV and GTA V have audio data of one extension (`.dat15`) and
+/// different formats, which `source` tells apart.
+fn file_preview(name: &str, source: Option<&PreviewSource>) -> Option<SpecialPreview> {
+    let audio_data = || match source {
+        Some(PreviewSource::Entry(..)) => openrage_app::audiodata::in_gta5(name),
+        Some(PreviewSource::DiskFile(path)) => openrage_app::audiodata::is_audio_file(path),
+        _ => openrage_app::audiodata::is_audio_data(name),
+    };
     if browser::is_audio(name) {
         Some(SpecialPreview::AudioContainer)
-    } else if openrage_app::audiodata::is_audio_data(name) {
+    } else if audio_data() {
         Some(SpecialPreview::AudioData)
     } else {
         browser::is_video(name).then_some(SpecialPreview::Video)
@@ -353,17 +359,17 @@ fn special_preview_of(item: &Item, source: Option<&PreviewSource>) -> Option<Spe
     let unread = matches!(source, Some(PreviewSource::Rpf8(..)))
         && item.kind == ItemKind::Resource
         && openrage_app::models::is_unread_in_rdr2(&item.name);
-    special_preview(item).filter(|special| !(unread && matches!(special, SpecialPreview::Model)))
+    special_preview(item, source).filter(|special| !(unread && matches!(special, SpecialPreview::Model)))
 }
 
-fn special_preview(item: &Item) -> Option<SpecialPreview> {
+fn special_preview(item: &Item, source: Option<&PreviewSource>) -> Option<SpecialPreview> {
     let removed = item.mark == Some(Mark::Removed);
     if is_clip_dictionary(item) && !removed {
         return Some(SpecialPreview::ClipDictionary);
     }
     if item.kind == ItemKind::File
         && !removed
-        && let Some(special) = file_preview(&item.name)
+        && let Some(special) = file_preview(&item.name, source)
     {
         return Some(special);
     }
@@ -875,7 +881,8 @@ fn other_node_preview(node: Node) -> (Meta, String) {
 }
 
 fn disk_file_preview(path: &Path) -> (Meta, String) {
-    if openrage_app::metadata::is_metadata(&path.file_name().unwrap_or_default().to_string_lossy()) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if openrage_app::metadata::is_metadata(&name) || openrage_app::audiodata::is_audio_file(path) {
         return match std::fs::read(path)
             .map_err(anyhow::Error::from)
             .and_then(|d| openrage_app::metadata::from_bytes(&d))
@@ -995,7 +1002,7 @@ fn entry_preview(rpf: &Rpf7, id: EntryId) -> (Meta, String) {
 
 /// The previews of entries with a dedicated format: metadata, media, scripts and text tables.
 fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, String)> {
-    if openrage_app::metadata::is_metadata(name)
+    if openrage_app::metadata::in_game(file_types::GTA5, name)
         && let Some(preview) = metadata_preview(rpf, id)
     {
         return Some(preview);
@@ -1004,6 +1011,10 @@ fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, S
     let form = TextForm::of(name).filter(|f| f.is_gta5() && !openrage_app::models::is_model(name));
     if let Some(preview) = form.and_then(|f| rpf.read(id).ok().and_then(|d| f.to_xml(&d).ok())).map(metadata_lines) {
         return Some(preview);
+    }
+    if let Some(form) = TextForm::of(name).filter(|f| f.in_gta5() && !f.is_xml()) {
+        let data = rpf.read(id).map_err(anyhow::Error::from);
+        return Some(text_form_preview(form, data.and_then(|d| form.to_text(None, &d))));
     }
     if openrage_app::media::is_media(name)
         && let Ok(data) = rpf.read(id)
@@ -1064,7 +1075,7 @@ pub(crate) fn table_text_preview(format: &str, converted: anyhow::Result<(String
     }
 }
 
-/// A file of GTA IV with a text form, as that text. Long ones do not open in the editor.
+/// A file with a text form, as that text. Long ones do not open in the editor.
 fn text_form_preview(form: TextForm, converted: anyhow::Result<(String, usize)>) -> (Meta, String) {
     let (meta, text) = table_text_preview(form.name(), converted);
     if form.in_window() || text.is_empty() {

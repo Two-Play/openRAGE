@@ -92,7 +92,7 @@ struct Object<'a> {
 pub fn export(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &str) -> Result<Exported> {
     let file = source(game_dir, keys.clone(), vpath, false)?;
     let ext = vpath.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    if matches!(ext.as_str(), "ybn" | "wbn" | "wbd") {
+    if matches!(ext.as_str(), "ybn" | "ybd" | "wbn" | "wbd") {
         let shapes = match ext == "wbd" {
             true => wbn_write::read_dictionary_shapes(&file.resource)?,
             false => Vec::new(),
@@ -101,7 +101,7 @@ pub fn export(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &
     }
     if !matches!(ext.as_str(), "ydr" | "ydd" | "yft" | "wdr" | "wdd" | "wft") {
         bail!(
-            "{vpath}: only models (.ydr, .yft, .ydd, .wdr, .wft, .wdd) and collisions (.ybn, .wbn, .wbd) can be exported as OBJ"
+            "{vpath}: only models (.ydr, .yft, .ydd, .wdr, .wft, .wdd) and collisions (.ybn, .ybd, .wbn, .wbd) can be exported as OBJ"
         );
     }
     // The pictures often lie in other files, which the viewer finds.
@@ -336,7 +336,7 @@ fn by_name(o: &Object, m: &Mesh) -> Vec<(String, Vec<[u32; 3]>)> {
     out
 }
 
-/// A collision file: every bound (a `.wbd` has several) as an object of its name. One that consists of several
+/// A collision file: every bound (a `.wbd` or `.ybd` has several) as an object of its name. One that consists of several
 /// `shapes` becomes an object for each (`name`, `name#2` …), as an import makes a shape of each object.
 fn collision_file(model: &LoadedModel, shapes: &[Vec<Drawable>], name: &str) -> Result<Exported> {
     let mut text = ObjText::new(name);
@@ -388,7 +388,7 @@ fn own_collision(
 /// Whether the file at `vpath` can be exported by its name.
 pub fn can_export(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
-    [".ydr", ".ydd", ".yft", ".wdr", ".wdd", ".wft", ".ybn", ".wbn", ".wbd"].iter().any(|e| lower.ends_with(e))
+    [".ydr", ".ydd", ".yft", ".wdr", ".wdd", ".wft", ".ybn", ".ybd", ".wbn", ".wbd"].iter().any(|e| lower.ends_with(e))
 }
 
 #[cfg(test)]

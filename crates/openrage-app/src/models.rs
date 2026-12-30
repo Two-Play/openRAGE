@@ -875,8 +875,8 @@ fn is_wheel_variant(bone: &str) -> bool {
 /// particles, collisions), GTA IV, and GTA VI (`#dr`, `#ft`, `#dd`, `#bn`, `#nv`, and the ray-tracing
 /// structures of models, see [`GTA6_BVH`]).
 const MODEL_EXTENSIONS: &[&str] = &[
-    ".ydr", ".yft", ".ydd", ".ypt", ".ybn", ".wdr", ".wdd", ".wft", ".wbn", ".wbd", ".#dr", ".#ft", ".#dd", ".#bn",
-    ".#nv", ".#bdr", ".#bft", ".#bdd",
+    ".ydr", ".yft", ".ydd", ".ypt", ".ybn", ".ybd", ".wdr", ".wdd", ".wft", ".wbn", ".wbd", ".#dr", ".#ft", ".#dd",
+    ".#bn", ".#nv", ".#bdr", ".#bft", ".#bdd",
 ];
 
 /// GTA VI's ray-tracing structures (the `…_bvh4` archives) and the kind of model each is built
@@ -1364,6 +1364,9 @@ fn gta5_body(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, f: &Gta5File) -> Resu
     if lower.ends_with(".ybn") {
         return collision_body(game_dir, keys, f);
     }
+    if lower.ends_with(".ybd") {
+        return collision_dictionary_body(game_dir, keys, f);
+    }
     if lower.ends_with(".ypt") {
         return particle_body(f);
     }
@@ -1377,7 +1380,7 @@ fn gta5_body(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, f: &Gta5File) -> Resu
         let drawable = (f.stem.to_owned(), drawable::parse_ydr(f.res)?);
         return Ok(Gta5Body::plain((vec![drawable], vec![whole_part(f.stem)])));
     }
-    bail!("{} is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ynd, .yvr, .ywr)", f.name);
+    bail!("{} is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ybd, .ynd, .yvr, .ywr)", f.name);
 }
 
 fn path_body(f: &Gta5File) -> Result<Gta5Body> {
@@ -1390,6 +1393,18 @@ fn collision_body(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, f: &Gta5File) ->
     let (collision, stats) = rage_formats::ybn::parse(f.res)?;
     register_gta5_materials(game_dir, keys, &stats);
     Ok(Gta5Body::plain((vec![(f.stem.to_owned(), collision)], vec![whole_part(f.stem)])))
+}
+
+/// The collisions of a dictionary side by side.
+fn collision_dictionary_body(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, f: &Gta5File) -> Result<Gta5Body> {
+    let mut drawables = Vec::new();
+    for (i, (hash, collision, stats)) in rage_formats::ybd::parse(f.res)?.into_iter().enumerate() {
+        register_gta5_materials(game_dir, keys.clone(), &stats);
+        drawables.push((parts::hashed_label(hash, f.stem, i), collision));
+    }
+    let layout = if drawables.len() > 1 { grid_layout(&drawables) } else { vec![math::IDENTITY; drawables.len()] };
+    let parts = parts::plain_parts(&drawables, &layout, SHOWN_AT_FIRST);
+    Ok(Gta5Body::plain((drawables, parts)))
 }
 
 /// Makes the names and colours of a collision's materials known.

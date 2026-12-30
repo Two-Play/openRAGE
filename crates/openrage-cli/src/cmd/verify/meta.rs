@@ -29,6 +29,11 @@ impl CheckStats for MetaStats {
     }
 }
 
+/// Whether an entry of a GTA V archive is metadata. (Both editions have the same kinds.)
+fn is_gta5_metadata(name: &str) -> bool {
+    openrage_app::metadata::is_metadata(name) || openrage_app::audiodata::in_gta5(name)
+}
+
 fn check_meta(a: &Rpf7, id: EntryId, p: &str, s: &mut MetaStats) {
     let name = &a.entry(id).name;
     let ext = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
@@ -49,7 +54,7 @@ fn check_meta(a: &Rpf7, id: EntryId, p: &str, s: &mut MetaStats) {
 pub(crate) fn cmd_verify_meta(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let starts = archive_roots(game_dir, within, keys)?;
     let started = Instant::now();
-    let (mut t, errors) = check_entries(&starts, |e| openrage_app::metadata::is_metadata(&e.name), check_meta);
+    let (mut t, errors) = check_entries(&starts, |e| is_gta5_metadata(&e.name), check_meta);
     t.problems.sort();
     print_failures(&errors, 30);
     for e in t.problems.iter().take(30) {
@@ -273,7 +278,7 @@ fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     if rage_formats::rbf::is_rbf(&data) {
         return check_rbf(&data, p, c);
     }
-    if openrage_app::audiodata::is_audio_data(p) {
+    if openrage_app::audiodata::in_gta5(p) {
         return check_audio(&data, p, c);
     }
     if !rage_formats::pso::is_pso(&data) {
@@ -290,11 +295,8 @@ fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
 pub(crate) fn cmd_verify_meta_rebuild(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let starts = archive_roots(game_dir, within, keys)?;
     let started = Instant::now();
-    let (t, errors) = check_entries(
-        &starts,
-        |e| !(e.is_dir() || e.is_archive()) && openrage_app::metadata::is_metadata(&e.name),
-        check_pso,
-    );
+    let (t, errors) =
+        check_entries(&starts, |e| !(e.is_dir() || e.is_archive()) && is_gta5_metadata(&e.name), check_pso);
     print_failures(&errors, 40);
     outln!(
         "{} meta resources: {} written anew with the same blocks, {} with the same content in other blocks",

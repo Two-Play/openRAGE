@@ -37,6 +37,7 @@ holds the same.
 | Vehicles and fragments `.yft` | ✅ | textures, materials | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
 | Clothing and dictionaries `.ydd` | ✅ | textures, materials | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
 | Collisions `.ybn` | ✅ | ✅ as XML | ✅ XML; ◐ OBJ, glTF | – | GUI (Replace model from file…), CLI (`xml`, `replace-model`) |
+| Collision dictionary `.ybd` (one file; three more are leftovers of older versions, one of them is not read) | ✅ | materials of simple shapes | ◐ XML, nothing added or resized | – | GUI (Edit as XML, Import XML…), CLI (`model`, `xml`, `import-xml`) |
 | Collisions in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model --collision`) |
 | Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
@@ -45,7 +46,8 @@ holds the same.
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | ✅ text (`.oxt`, `.txt`) | – | GUI editor, Import text…; CLI (`text`, `put` with the text file) |
 | Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`, `import-openformats`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | ◐ replace a channel | ✅ WAV | – | GUI, CLI (`audio --replace-channel`) |
-| Audio data `.rel` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
+| Audio data `.rel`, `.dat4`, `.dat10`, `.dat15`, `.dat54`, `.dat149` to `.dat151` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
+| Streaming lists of cutscenes `.srl` | ✅ as text | ✅ | ✅ text | – | GUI (editor, Import text…), CLI (`text`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
 | Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as XML, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
@@ -117,7 +119,9 @@ Every file of the kind in both games, written anew and read again:
 | Maps, types and other RSC meta as XML and back | 27,651 of 27,651 (26,523 with the same blocks, the others with the same content) | 25,146 of 25,146 (24,246 with the same blocks) |
 | PSO as XML and back | 5,513 of 5,513 (4,618 byte for byte, the others with the same XML) | 4,943 of 4,943 (3,973 byte for byte) |
 | RBF as XML and back | 236 of 236 byte for byte | 190 of 191 byte for byte (one with a name XML cannot hold is refused) |
-| Audio data `.rel` as XML and back | 277 of 277 byte for byte; one changed item changes only itself | 275 of 275, likewise |
+| Audio data as XML and back | 511 of 511 byte for byte (277 `.rel`, 234 `.dat4` to `.dat151`); one changed item changes only itself | 515 of 515 (275 `.rel`, 240 others), likewise |
+| Streaming lists (`.srl`) as text and back | 3 of 3 byte for byte, and with a step more | 3 of 3, likewise |
+| Collision dictionaries (`.ybd`) as XML and back | 3 of 4 (one of an older form is not read) | 1 of 1 |
 | `.ynd` and `.ynv` as XML and back | 11,868 of 11,868 | 11,347 of 11,347 |
 | Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
 | Collision files (`.ybn`) as XML and back with every bound, shape, material, flag and colour | 16,342 of 16,342 | 14,692 of 14,692 |
@@ -213,5 +217,5 @@ channels can be replaced, and others are refused.
 4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
 6. **Particles `.ypt`:** the effects themselves.
-7. **Audio data `.rel`:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
+7. **Audio data:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
 8. `.yld`, `.yed`: small demand.

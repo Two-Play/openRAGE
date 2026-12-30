@@ -347,7 +347,7 @@ const ICON_GROUPS: &[(&str, &str, &str, &str)] = &[
     ("video", "a.bik", "Video", "Videos and interface movies (.bik, .bk2, .gfx)"),
     ("text", "a.txt", "Text", "Plain text files"),
     ("settings", "a.ini", "Settings", "Settings files (.ini, .cfg)"),
-    ("audio", "a.awc", "Audio", "Sound containers (.awc) and audio data (.rel)"),
+    ("audio", "a.awc", "Audio", "Sound containers (.awc) and audio data (.rel, .dat54, …)"),
     ("script", "a.ysc", "Script", "Scripts and programs (.ysc, .asi, .dll, …)"),
     ("lang", "a.gxt2", "Language", "Text tables with the game's texts"),
     ("package", "a.oiv", "Package", "Packages (.oiv, .orp, .zip, …)"),

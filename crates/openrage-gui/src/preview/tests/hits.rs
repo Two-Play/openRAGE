@@ -169,7 +169,7 @@ fn what_the_folder_says_a_file_is_decides_its_kind_in_the_list() {
     let ped = tagged_item("a.ymt", ItemKind::Ped);
     let panel = hit.panel_item(Some(ped));
     assert_eq!(panel.kind, ItemKind::Ped);
-    assert!(matches!(special_preview(&panel), Some(SpecialPreview::Model)));
+    assert!(matches!(special_preview(&panel, None), Some(SpecialPreview::Model)));
     // Without the folder's word the tag stays, and the reason a file matched is not a detail of it.
     let unknown = hit.panel_item(None);
     assert_eq!((unknown.kind, unknown.info.as_str()), (ItemKind::Resource, ""));

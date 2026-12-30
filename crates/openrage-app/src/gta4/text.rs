@@ -2,7 +2,7 @@
 //! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`), navigation meshes (`.wnv`), vehicle
 //! recordings (`.rrr`), web pages (`.whm`), vehicle scripts (`.rbs`), facial shapes (`.wbs`), streaming lists
 //! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes
-//! (`.ynd`), as XML. GTA V and Red Dead Redemption 2: navigation meshes (`.ynv`) and the resources of
+//! (`.ynd`), as XML, and streaming lists. GTA V and Red Dead Redemption 2: navigation meshes (`.ynv`) and the resources of
 //! [`rage_formats::forms`], as XML too.
 
 use std::path::Path;
@@ -80,6 +80,11 @@ impl TextForm {
         !matches!(self, Self::Animations | Self::Effects | Self::Faces | Self::AudioConfig | Self::NavMeshV)
     }
 
+    /// Whether GTA V has files of this kind.
+    pub fn in_gta5(self) -> bool {
+        self.is_gta5() || self == Self::Streaming
+    }
+
     /// Whether these are files of GTA V, which are resources and open as models too.
     pub fn is_gta5(self) -> bool {
         matches!(self, Self::PathsV | Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatchers)
@@ -87,7 +92,8 @@ impl TextForm {
 
     /// Whether these are files of Red Dead Redemption 2.
     pub fn is_rdr2(self) -> bool {
-        matches!(self, Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatcher)
+        matches!(self, Self::NavMeshV | Self::Resource(_))
+            && !matches!(self, Self::Resource(Kind::PoseMatcher | Kind::Collisions))
     }
 
     /// Whether the text is XML, as for all but GTA IV's files.
@@ -113,7 +119,7 @@ impl TextForm {
             Self::WebPage => "GTA IV web page",
             Self::VehicleScript => "GTA IV vehicle script",
             Self::Faces => "GTA IV facial shapes",
-            Self::Streaming => "GTA IV streaming list",
+            Self::Streaming => "streaming list",
             Self::AudioConfig => "GTA IV audio configuration",
             Self::Controls => "GTA IV control maps",
             Self::PathsV => "GTA V path nodes",
@@ -171,9 +177,18 @@ impl TextForm {
                 Ok((faces.to_text(), faces.expressions()))
             }
             Self::Streaming => {
-                let steps = srl::parse(data)?;
-                let index = game.map(super::texture_index);
-                let text = srl::to_text(&steps, |h| index.as_ref().and_then(|i| i.model_name(h)));
+                // One of GTA V's three is the XML the game's tools made the others from.
+                if crate::metadata::is_xml_text(data) {
+                    let text = padded_text(data)?.replace("\r\n", "\n");
+                    let steps = streaming_steps(&text)?;
+                    return Ok((text, steps));
+                }
+                let (steps, order) = srl::parse(data)?;
+                let index = game.filter(|_| order == srl::Order::Little).map(super::texture_index);
+                let text = srl::to_text(&steps, |h| match order {
+                    srl::Order::Little => index.as_ref().and_then(|i| i.model_name(h)),
+                    srl::Order::Big => Some(rage_formats::names::value(h)).filter(|n| is_one_name(n, h)),
+                });
                 Ok((text, steps.len()))
             }
             Self::AudioConfig => {
@@ -253,7 +268,12 @@ impl TextForm {
                 Ok(wbs::from_text(&Resource::from_rsc5(original)?, flags, text)?)
             }
             Self::Streaming => {
-                let data = srl::write(&srl::from_text(text, rage_core::hash::joaat)?);
+                let data = if crate::metadata::is_xml_text(original) {
+                    streaming_steps(text)?;
+                    with_padding(text, original)?
+                } else {
+                    srl::write(&srl::from_text(text, rage_core::hash::joaat)?, srl::parse(original)?.1)
+                };
                 Ok((data != original).then_some(data))
             }
             Self::AudioConfig => {
@@ -273,6 +293,21 @@ impl TextForm {
             Self::Resource(kind) => crate::forms::from_xml(kind, original, text),
         }
     }
+}
+
+/// How many steps a streaming list has that is XML; an error if it is none.
+fn streaming_steps(xml: &str) -> Result<usize> {
+    let doc = roxmltree::Document::parse(xml.trim_start_matches('\u{FEFF}')).context("not well-formed XML")?;
+    let root = doc.root_element();
+    anyhow::ensure!(root.has_tag_name("CStreamingRequestRecord"), "not the XML of a streaming list");
+    let frames = root.children().find(|n| n.has_tag_name("Frames")).context("the list has no <Frames>")?;
+    Ok(frames.children().filter(|n| n.has_tag_name("Item")).count())
+}
+
+/// Whether `name` is the name of `hash` and one word, which a line of a streaming list can hold.
+fn is_one_name(name: &str, hash: u32) -> bool {
+    let word = !name.is_empty() && !name.starts_with("0x") && !name.contains(char::is_whitespace);
+    word && rage_core::hash::joaat(name) == hash
 }
 
 /// `default0.cfg` and the like: other files with this extension are plain text.
@@ -320,6 +355,37 @@ mod tests {
         assert_eq!((actions, TextForm::Controls.from_text(&text, file).unwrap()), (1, None));
         let changed = TextForm::Controls.from_text(&text.replace("0x100\n", "0x200\n"), file).unwrap().unwrap();
         assert_eq!((changed[17], changed.len()), (2, file.len()));
+    }
+
+    #[test]
+    fn a_streaming_list_keeps_the_layout_of_its_game() {
+        let form = TextForm::Streaming;
+        let steps = [srl::Step { load: vec![7], release: vec![] }, srl::Step { load: vec![], release: vec![7] }];
+        for order in [srl::Order::Little, srl::Order::Big] {
+            let file = srl::write(&steps, order);
+            let (text, count) = form.to_text(None, &file).unwrap();
+            assert_eq!((count, form.from_text(&text, &file).unwrap()), (2, None));
+            let new =
+                form.from_text(&text.replace("release 0x00000007", "release 0x00000008"), &file).unwrap().unwrap();
+            let (back, kept) = srl::parse(&new).unwrap();
+            assert_eq!((back[1].release.as_slice(), kept), (&[8][..], order));
+        }
+    }
+
+    #[test]
+    fn a_streaming_list_that_is_xml_stays_xml() {
+        let form = TextForm::Streaming;
+        let file = b"<?xml version=\"1.0\"?>\r\n<CStreamingRequestRecord>\r\n<Frames>\r\n<Item>\r\n<AddList>\r\n\
+                     <Item>a</Item>\r\n</AddList>\r\n</Item>\r\n</Frames>\r\n</CStreamingRequestRecord>";
+        let (text, steps) = form.to_text(None, file).unwrap();
+        assert_eq!((steps, form.from_text(&text, file).unwrap()), (1, None));
+        assert!(!text.contains('\r'), "{text}");
+        let new = form.from_text(&text.replace(">a<", ">b<"), file).unwrap().unwrap();
+        let changed: Vec<usize> = (0..file.len()).filter(|i| new[*i] != file[*i]).collect();
+        assert_eq!((changed.len(), new.len()), (1, file.len()));
+        for broken in [text.replace("</Frames>", ""), text.replace("CStreamingRequestRecord", "Other"), String::new()] {
+            assert!(form.from_text(&broken, file).is_err(), "{broken}");
+        }
     }
 
     #[test]

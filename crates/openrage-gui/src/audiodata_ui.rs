@@ -27,6 +27,9 @@ pub(crate) fn show_audio_data(ui: &AppWindow, vpath: &str, mut info: Meta) {
             return;
         }
     };
+    if let Some((dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) {
+        audiodata::register_names(&dir, keys, vpath);
+    }
     match Rel::parse(&data) {
         Ok(rel) => {
             info.extend(audiodata::summary(&rel).into_iter().map(|(k, v)| kv(&k, v)));
