@@ -166,3 +166,25 @@ fn metadata_that_is_not_there_or_not_a_file_is_an_error() {
     assert!(metadata::load(&game.root, None, "common.rpf/levels").is_err());
     assert!(metadata::load(&game.root, None, "nowhere.rpf/a.ymap").is_err());
 }
+
+#[test]
+fn a_pack_only_the_mods_folder_has_is_on_the_map() {
+    let game = game();
+    let types = TYPES.replace("tx_chair", "tx_mod");
+    let pack = "mods/update/x64/dlcpacks/zz/dlc.rpf";
+    game.archive(
+        pack,
+        &[
+            ("zz.ymap", ymap(70, "").as_bytes()),
+            ("city.ymap", ymap(300, &entity("prop_chair", "LODTYPES_DEPTH_HD", 10)).as_bytes()),
+            ("types.ytyp", types.as_bytes()),
+        ],
+    );
+    let world = world::build(&game.root, None).unwrap();
+    let mut names: Vec<&str> = world.maps.iter().map(|m| m.0.as_str()).collect();
+    names.sort();
+    let (zz, city) = (format!("{pack}/zz.ymap"), format!("{pack}/city.ymap"));
+    assert_eq!(names, ["common.rpf/levels/gta5/far.ymap", &city, &zz]);
+    assert_eq!(world.archetypes["prop_chair"].textures.as_deref(), Some("tx_mod"));
+    assert_eq!(world::objects_near(&world, &game.root, None, [10.0, 0.0, 0.0], 5.0).len(), 1);
+}

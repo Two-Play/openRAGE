@@ -410,3 +410,20 @@ fn a_loose_gta5_dictionary_opens_like_one_in_an_archive() {
     assert!(matches!(l.location, Location::Textures { read_only: false, .. }));
     assert_eq!(names(&l), ["alpha", "beta"]);
 }
+
+#[test]
+fn a_file_of_a_pack_only_the_mods_folder_has_is_found_in_its_folder() {
+    let s = game_folder();
+    let game = game_path(&s);
+    fs::create_dir_all(game.join("mods/update/x64/dlcpacks/zz")).unwrap();
+    fs::copy(game.join("common.rpf"), game.join("mods/update/x64/dlcpacks/zz/dlc.rpf")).unwrap();
+    let own = |overlay| {
+        let (l, _) = ok(list(&game, "mods/update/x64/dlcpacks/zz/dlc.rpf", None, overlay));
+        l.items.into_iter().map(|i| i.name).collect::<Vec<_>>()
+    };
+    let expected: Vec<String> =
+        ok(list(&game, "common.rpf", None, false)).0.items.into_iter().map(|i| i.name).collect();
+    assert!(!expected.is_empty());
+    // As the asset explorer and the search name it, whether the mods are shown in the game's folders or not.
+    assert_eq!([own(true), own(false)], [expected.clone(), expected]);
+}
