@@ -179,11 +179,13 @@ fn a_changed_track_keeps_the_numbers_of_its_other_frames() {
     // A value the steps have: only its number is another one.
     let fits = edited([1.0, 4.0, 2.0, 2.5]);
     assert_eq!((fits[0].frames.clone(), &fits[0].params), (vec![0, 6, 2, 3], &block.channels[0].params));
-    // One they do not have gets finer steps, and the others stay where they were.
-    let finer = edited([1.0, 1.51, 2.0, 2.5]);
-    let float = |at: usize| f32::from_le_bytes(*finer[0].params[at..].first_chunk::<4>().unwrap());
-    for (n, value) in finer[0].frames.iter().zip([1.0, 1.51, 2.0, 2.5]) {
-        assert!((*n as f32 * float(4) + float(8) - value).abs() <= 1e-6);
+    // One between them halves them, and one below them moves their start: the others stay to the bit.
+    for value in [1.51, -3.0, 9.0] {
+        let finer = edited([1.0, value, 2.0, 2.5]);
+        let read = finer[0].values(4).unwrap();
+        assert_eq!([read[0], read[2], read[3]], [1.0, 2.0, 2.5]);
+        assert!((read[1] - value).abs() <= 0.04, "{value} is {}", read[1]);
+        assert!(finer[0].bits <= 8, "{} bits", finer[0].bits);
     }
 }
 
