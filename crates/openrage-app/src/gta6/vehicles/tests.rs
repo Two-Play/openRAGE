@@ -250,9 +250,10 @@ fn a_shader_that_names_its_normal_map_as_its_colour_has_none() {
         ],
         ..Shader::default()
     };
-    let shaders = vec![named("bumps", "bumps"), named("picture", "bumps"), named(PICTURES[0], PICTURES[0])];
+    let grille = Shader { name_hash: GRILLE, ..named("holes", "holes") };
+    let shaders = vec![named("bumps", "bumps"), named("picture", "bumps"), named(PICTURES[0], PICTURES[0]), grille];
     let mut d = [("wheel".to_owned(), Drawable { shaders, ..Drawable::default() })];
     settle(&mut d);
     let found: Vec<_> = d[0].1.shaders.iter().map(|s| s.base_texture().unwrap()).collect();
-    assert_eq!(found, [NO_COLOUR, "picture", PICTURES[0]]);
+    assert_eq!(found, [NO_COLOUR, "picture", PICTURES[0], "holes"]);
 }

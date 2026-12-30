@@ -86,8 +86,12 @@ pub(crate) fn settle(drawables: &mut [(String, Drawable)]) {
     }
 }
 
-/// Whether a shader of a vehicle names one of its normal maps as its colour, which would be yellow.
+/// Whether a shader of a vehicle names one of its normal maps as its colour, which would be yellow. Grilles need
+/// theirs for its holes.
 fn names_its_normals(shader: &Shader) -> bool {
+    if shader.name_hash == GRILLE {
+        return false;
+    }
     let base = shader.base_texture().filter(|name| !PICTURES.contains(name));
     shader.sampler(FINISH).is_some() && base.is_some() && NORMAL_MAPS.iter().any(|p| shader.sampler(*p) == base)
 }
@@ -107,6 +111,8 @@ const NO_COLOUR: &str = "5d7a3a87cc19967d";
 /// the ribs of the covers of lights.
 const NORMALS: [&str; 5] =
     ["791610a0630895eb", "ad54f974b44dd962", "6661cc66c740ad81", "70fdc96dc6b44b63", "dfd1daf8b106d06a"];
+/// The shader of grilles and cages, whose normal map has the holes in its alpha.
+const GRILLE: u32 = 0x4D2B_05E7;
 /// The parameters of the normal maps of shaders with several layers.
 const NORMAL_MAPS: [u32; 2] = [0x3463_94EA, 0x7D4F_12E2];
 /// The parameters of the base colour and of what lies over it.
