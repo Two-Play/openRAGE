@@ -920,6 +920,7 @@ fn load_model(
         drawables = vec![drawables.swap_remove(k)];
     }
     drawables.iter_mut().for_each(|(_, d)| tints::show(d, usize::from(tint)));
+    super::glass::colour(game, &mut drawables);
     let name = match source {
         Source::File(_) => vpath.rsplit('/').next().unwrap_or(vpath).to_owned(),
         Source::Child(..) => drawables[0].0.clone(),
