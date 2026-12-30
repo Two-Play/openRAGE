@@ -344,12 +344,12 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),
-    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
@@ -425,7 +425,7 @@ pub static TABLE: &[Row] = &[
         .import(&[Text])
         .limit("Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added."),
     row(GTA5, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay."),
-    row(RDR2, &["mrf"], &MOVE_NETWORK).limit("It has other nodes and transitions than GTA V's, which are not read yet."),
+    row(RDR2, &["mrf"], &MOVE_NETWORK).limit(NOT_READ_YET),
     listed(&["mrf"], &MOVE_NETWORK),
     listed(&["#rd"], &RIGS),
     row(GTA6, &["#jd"], &JOINT_LIMITS)

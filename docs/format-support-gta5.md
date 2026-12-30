@@ -46,9 +46,9 @@ holds the same.
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | ◐ replace a channel | ✅ WAV | – | GUI, CLI (`audio --replace-channel`) |
 | Audio data `.rel` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
-| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
+| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as XML, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
-| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | ✅ | ✅ XML, points added and removed too | – | GUI (Edit as text, Import XML…), CLI (`text`, `import-xml`) |
+| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | ✅ | ✅ XML, points added and removed too | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
 | Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ✅ | numbers | ◐ XML: constants, springs, weights; steps and tracks stay | – | CLI (`text`, `import-xml`) |
 | Frame filters `.yfd`, pose matchers `.ypdb` | ✅ | ✅ | ✅ XML, tracks and samples added and removed too | – | CLI (`text`, `import-xml`) |
@@ -65,7 +65,7 @@ Any file can also be replaced as a whole with one made by another program
 ## Models out and in again
 
 In the explorer: **Export to glTF…** or **Export to OBJ…**, change the model in
-Blender or another program, then **Replace model from file…** (all three in the
+Blender or another program, then **Import glTF…** or **Import OBJ…** (all in the
 context menu of the file). On the command line:
 
 ```sh

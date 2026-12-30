@@ -8,9 +8,11 @@
 
 use rage_core::game::{Game, Gta5Edition};
 
+mod missing;
 mod page;
 mod table;
 
+pub use missing::{Missing, REASONS};
 pub use page::{markdown, names};
 pub use table::TABLE;
 
@@ -217,9 +219,9 @@ impl Format {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edit {
     No,
-    /// In the text editor.
+    /// As text of a form of its own, or a file that is text.
     Text,
-    /// Its values, as XML.
+    /// As the XML the file is turned into, in every game alike.
     Xml,
     /// What it holds, one by one: files, textures or sounds.
     Parts,

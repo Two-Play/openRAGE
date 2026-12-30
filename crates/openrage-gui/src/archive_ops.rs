@@ -14,9 +14,10 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     }) else {
         return;
     };
+    let title = export_title(if png { Format::Png } else { Format::Dds });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             export_textures_into(&ui, dict, selected, dict_name, out, png);
         });
@@ -35,11 +36,6 @@ fn export_textures_into(
     mods_ui::start_export(ui, mods_ui::main_only(), move || {
         write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png)
     })
-}
-
-/// The title of the folder dialog for exporting textures.
-pub(crate) fn export_title(png: bool) -> &'static str {
-    if png { "Export textures to PNG" } else { "Export textures to DDS" }
 }
 
 /// Writes textures of a dictionary into `out` as DDS or PNG files and says how that went. Without `picked`,
@@ -474,19 +470,41 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
     if gta4_sounds_ui::replace(ui, &vpath, &name) {
         return;
     }
+    pick_replacement(ui, vpath, name, &[]);
+}
+
+/// "Import …" of an export in `format`, which writing the entry turns back into the game's own format.
+pub(crate) fn import_export(ui: &AppWindow, vpath: String, name: String, format: Format) {
+    let extensions: &[&str] = match format {
+        Format::Obj => &["obj"],
+        Format::Xml => &["xml"],
+        Format::Swf => &["swf"],
+        Format::OpenFormats => &["oac"],
+        _ => &[],
+    };
+    pick_replacement(ui, vpath, name, extensions);
+}
+
+/// Asks for a file with one of the `extensions` (any without) and puts it in the place of the entry at `vpath`.
+fn pick_replacement(ui: &AppWindow, vpath: String, name: String, extensions: &'static [&'static str]) {
+    let title = text_with(if extensions.is_empty() { "Replace {}" } else { "Import into {}" }, &name);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(file) = rfd::FileDialog::new().set_title(format!("Replace {name}")).pick_file() else { return };
-        if audio_replace_ui::replaces_sounds(&name, &file) {
-            let _ = weak.upgrade_in_event_loop(move |ui| {
-                audio_replace_ui::replace_entry(&ui, &vpath, &name, file);
-            });
-            return;
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(first) = extensions.first() {
+            dialog = dialog.add_filter(first.to_ascii_uppercase(), extensions);
         }
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            run_archive_ops(&ui, vec![(vpath, OpTarget::Read(file))], format!("Replaced {name}"), Some(name));
-        });
+        let Some(file) = dialog.pick_file() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| replace_entry(&ui, vpath, name, file));
     });
+}
+
+/// Puts `file` in the place of the entry at `vpath`: a sound into an audio container, an export turned back.
+pub(crate) fn replace_entry(ui: &AppWindow, vpath: String, name: String, file: PathBuf) {
+    if audio_replace_ui::replaces_sounds(&name, &file) {
+        return audio_replace_ui::replace_entry(ui, &vpath, &name, file);
+    }
+    run_archive_ops(ui, vec![(vpath, OpTarget::Read(file))], format!("Replaced {name}"), Some(name));
 }
 
 /// Deletes the marked entries (or the selected one) as one change: one journal entry, undone at once.

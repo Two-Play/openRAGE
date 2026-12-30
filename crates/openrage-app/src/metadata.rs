@@ -190,6 +190,11 @@ pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
     from_rpf8_named(rpf, i, None)
 }
 
+/// [`from_rpf8`] with the entry's own name, which tells the kinds of files apart that are no metadata.
+pub fn from_rpf8_entry(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
+    from_rpf8_named(rpf, i, Some(&rpf.entry_name(i)))
+}
+
 fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result<Xml> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     if entry.is_resource {

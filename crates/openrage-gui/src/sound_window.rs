@@ -403,9 +403,10 @@ fn export(main: &slint::Weak<AppWindow>, win: &SoundWindow, state: &Shared, all:
     if !all && picked.is_none() {
         return;
     }
+    let title = export_title(Format::Wav);
     let (main, weak) = (main.clone(), win.as_weak());
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Save WAV files to folder").pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let picked = if all { None } else { picked };
         let _ = main.upgrade_in_event_loop(move |ui| {
             export_into(&ui, weak, awc, picked, container_window::stem(&vpath), out);

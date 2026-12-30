@@ -116,16 +116,14 @@ fn the_legend_has_its_four_sections_in_order() {
 #[test]
 fn every_known_file_type_is_in_the_legend_with_its_extension() {
     let lines = lines("");
-    for (ext, name, meaning) in badges::KNOWN_NAMES {
-        let line = lines
-            .iter()
-            .find(|l| l.level == 0 && l.word == *name && l.meaning == *meaning)
-            .unwrap_or_else(|| panic!("{ext} is not in the legend"));
-        assert!(
-            line.detail.split(", ").any(|e| e == format!(".{ext}")),
-            "{ext} is not in the extensions of {name}: {}",
-            line.detail
-        );
+    for row in openrage_app::formats::TABLE.iter().filter(|r| r.kind.name != "Archive") {
+        let name = row.kind.name;
+        let line = lines.iter().find(|l| l.level == 0 && l.word == name && l.meaning == row.kind.meaning);
+        let line = line.unwrap_or_else(|| panic!("{name} is not in the legend"));
+        for ext in row.extensions.iter().filter(|e| !e.is_empty()) {
+            let listed = line.detail.split(", ").any(|e| e == format!(".{ext}"));
+            assert!(listed, "{ext} is not in the extensions of {name}: {}", line.detail);
+        }
     }
 }
 
@@ -134,7 +132,7 @@ fn types_with_several_extensions_share_one_line() {
     let lines = lines("texture dictionary");
     let dict: Vec<&Line> = lines.iter().filter(|l| l.level == 0 && l.word == "Texture dictionary").collect();
     assert_eq!(dict.len(), 1);
-    assert_eq!(dict[0].detail, ".ytd, .wtd");
+    assert_eq!(dict[0].detail, ".wtd, .ytd, .#td");
 }
 
 #[test]
@@ -290,7 +288,8 @@ fn every_file_type_stands_under_the_icon_it_is_shown_with() {
             counted += 1;
         }
     }
-    let names: HashSet<(&str, &str)> = badges::KNOWN_NAMES.iter().map(|(_, name, meaning)| (*name, *meaning)).collect();
+    let kinds = openrage_app::formats::TABLE.iter().map(|r| r.kind.name);
+    let names: HashSet<&str> = kinds.filter(|name| *name != "Archive").collect();
     assert_eq!(counted, names.len());
     let dict = types.iter().find(|l| l.word == "Texture dictionary").expect("texture dictionary");
     assert_eq!((dict.icon, dict.tint), badges::icon("a.ytd", ItemKind::File));

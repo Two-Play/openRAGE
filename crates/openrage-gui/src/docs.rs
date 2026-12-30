@@ -129,11 +129,14 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
-/// How a binary file that the editor shows as text is converted: GTA IV's placements, path nodes and navigation
-/// meshes, and the files of GTA VI whose text can be put back.
+/// How a binary file that the editor shows as text is converted: placements, path nodes, records and the like, and
+/// the files of GTA VI whose text can be put back.
 pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
-    let gta6 = || text_file(vpath).filter(|kind| matches!(kind, TextFile::Gta6(_)) && kind.can_import());
-    TextForm::of(vpath).filter(|f| f.in_window()).map(TextFile::Form).or_else(gta6)
+    text_file(vpath).filter(|kind| match kind {
+        TextFile::Form(form) => form.in_window(),
+        TextFile::Gta6(_) => kind.can_import(),
+        TextFile::Table(_) => false,
+    })
 }
 
 /// Such a file as a document, converted back on saving.
@@ -264,10 +267,11 @@ pub(crate) fn export_swf(ui: &AppWindow, vpath: String) {
     };
     let name = vpath.rsplit('/').next().unwrap_or(&vpath);
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned();
+    let title = export_title(Format::Swf);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export as SWF")
+            .set_title(title)
             .set_file_name(format!("{stem}.swf"))
             .add_filter("Flash movie", &["swf"])
             .save_file()
@@ -298,22 +302,19 @@ pub(crate) fn write_export(
 
 /// The text form of the file called `name` in the open game, if it has one.
 pub(crate) fn text_file(name: &str) -> Option<TextFile> {
-    // By the label: the app state is borrowed while the rows of the list are made.
-    let game = game_label();
-    if game == "GTA VI" {
-        return openrage_app::gta6::forms::Form::of(name).map(TextFile::Gta6).or_else(|| TextFile::of(name, false));
+    match file_types::open_game() {
+        Some(game) => TextFile::in_game(game, name),
+        None => TextFile::of(name, false),
     }
-    let forms = TextForm::of(name).is_some_and(|f| match game.as_str() {
-        "GTA IV" => !f.is_gta5(),
-        "GTA V" | "GTA V Enhanced" => f.is_gta5(),
-        _ => false,
-    });
-    TextFile::of(name, forms)
 }
 
 /// Reads a file to turn it into text, or to put a text back into it.
 pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
-    if matches!(kind, TextFile::Gta6(_)) { read_gta6_file(vpath) } else { read_file(ui, vpath) }
+    match kind {
+        TextFile::Gta6(_) => read_gta6_file(vpath),
+        TextFile::Form(_) if file_types::open_game() == Some(Game::Rdr2) => read_rdr2_file(vpath),
+        _ => read_file(ui, vpath),
+    }
 }
 
 /// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).
@@ -329,10 +330,11 @@ pub(crate) fn export_text(ui: &AppWindow, vpath: String) {
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };
     let name = kind.text_file_name(vpath.rsplit('/').next().unwrap_or(&vpath));
+    let title = export_title(Format::Text);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export as text")
+            .set_title(title)
             .set_file_name(name)
             .add_filter(kind.name(), &[kind.text_extension()])
             .save_file()
@@ -361,10 +363,11 @@ pub(crate) fn export_xml_from(ui: &AppWindow, vpath: String, notice: mods_ui::No
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };
     let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
+    let title = export_title(Format::Xml);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export XML")
+            .set_title(title)
             .set_file_name(format!("{name}.xml"))
             .add_filter("XML", &["xml"])
             .save_file()
