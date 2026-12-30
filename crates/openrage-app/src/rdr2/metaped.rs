@@ -195,6 +195,21 @@ pub struct Look {
     pub tints: [u8; 3],
 }
 
+/// The hash of the texture with an outfit's material: outfits name it without its last letter (`…_m` for `…_ma`).
+/// The last steps of the hash are undone, and the letter is added.
+pub fn material_texture(material: u32) -> u32 {
+    // The inverses of 1 + 2^15 and 1 + 2^3.
+    let mut h = material.wrapping_mul(0x3FFF_8001);
+    h ^= (h >> 11) ^ (h >> 22);
+    h = h.wrapping_mul(0x38E3_8E39);
+    h = h.wrapping_add(u32::from(b'a'));
+    h = h.wrapping_add(h << 10);
+    h ^= h >> 6;
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+
 /// The most frequent of some looks (of several as frequent, the smallest, so that it is always the same).
 pub fn most_frequent<T: Copy + Ord + std::hash::Hash>(looks: impl IntoIterator<Item = T>) -> Option<T> {
     let mut counts: HashMap<T, usize> = HashMap::new();
@@ -321,6 +336,15 @@ impl AssetIndex {
     /// How the outfits colour a part; `None` for parts that no outfit has.
     pub fn look(&self, part: u32) -> Option<&Look> {
         self.looks.get(&part)
+    }
+
+    /// A few outfits name the rows of a part's palette but no palette, and the picture of the part is only masks: it
+    /// gets the palette that parts with this picture have most often.
+    pub fn add_missing_palettes(&self, outfit: &mut Outfit) {
+        for a in outfit.assets.iter_mut().filter(|a| a.palette == 0 && a.tints != [0; 3]) {
+            let with_it = self.looks().filter(|look| look.albedo == a.albedo && look.palette != 0);
+            a.palette = most_frequent(with_it.map(|look| look.palette)).unwrap_or(0);
+        }
     }
 
     /// The looks of all parts.

@@ -199,3 +199,29 @@ fn a_part_looks_as_most_outfits_wear_it() {
     assert_eq!(AssetIndex::from_text(&index.to_text()).unwrap(), index);
     assert_eq!(most_frequent([3, 1, 3, 1]), Some(1), "always the same of two as frequent");
 }
+
+#[test]
+fn a_part_without_a_palette_gets_the_one_most_outfits_give_it() {
+    let asset =
+        |drawable, albedo, palette, tint| Asset { drawable, albedo, palette, tints: [tint; 3], ..Asset::default() };
+    let outfits = [
+        Outfit { assets: vec![asset(1, 7, 5, 9), asset(2, 8, 6, 4)], expressions: Vec::new() },
+        Outfit { assets: vec![asset(1, 7, 5, 9)], expressions: Vec::new() },
+    ];
+    let index = AssetIndex { looks: looks_of(&outfits), ..AssetIndex::default() };
+    let mut odd = Outfit {
+        // Rows without a palette; no rows either; another picture; another part with the same; one with its own palette.
+        assets: vec![asset(1, 7, 0, 21), asset(1, 7, 0, 0), asset(2, 9, 0, 3), asset(3, 7, 0, 3), asset(1, 7, 4, 3)],
+        expressions: Vec::new(),
+    };
+    index.add_missing_palettes(&mut odd);
+    assert_eq!(odd.assets.iter().map(|a| a.palette).collect::<Vec<_>>(), [5, 0, 0, 5, 4]);
+    assert_eq!(odd.assets[0].tints, [21; 3], "the rows stay its own");
+}
+
+#[test]
+fn outfits_name_a_material_without_the_last_letter_of_its_texture() {
+    for name in ["a", "coat_x", "some_boots_000_c0_001"] {
+        assert_eq!(material_texture(joaat(&format!("{name}_m"))), joaat(&format!("{name}_ma")));
+    }
+}
