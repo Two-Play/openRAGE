@@ -119,6 +119,12 @@ pub(crate) fn import_file(ui: &AppWindow, vpath: String, how: ImportAs, file: Pa
     let source = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let edited = Target::read(ui, &vpath, how)
         .and_then(|t| t.edited(&std::fs::read(&file).with_context(|| format!("reading {source}"))?));
+    let lights = match how {
+        ImportAs::Xml => {
+            openrage_app::rdr2::light_check::of_file(file_types::open_game().unwrap_or(file_types::GTA5), &vpath, &file)
+        }
+        ImportAs::Text => Vec::new(),
+    };
     match edited {
         Ok(None) => ui.set_status(format!("{source} says the same as {name}; nothing changed").into()),
         Ok(Some(data)) => {
@@ -126,7 +132,10 @@ pub(crate) fn import_file(ui: &AppWindow, vpath: String, how: ImportAs, file: Pa
             save_file(ui, vpath, data, format!("Imported {source} into {name}"), move |result| {
                 let Some(ui) = weak.upgrade() else { return };
                 match result {
-                    Ok(message) => ui.set_status(message.into()),
+                    Ok(message) => match editor::check::with_lights(&message, &lights) {
+                        Some(warning) => show_warning(&ui, warning),
+                        None => ui.set_status(message.into()),
+                    },
                     Err(e) => show_error(&ui, format!("Cannot import {source} into {name}: {e}")),
                 }
             });

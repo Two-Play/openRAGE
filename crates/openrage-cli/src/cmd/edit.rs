@@ -533,7 +533,12 @@ pub(crate) fn cmd_put(game_dir: &Path, file: &Path, target: &str, keys: Option<A
     let name = file.file_name().context("file has no name")?.to_string_lossy();
     let target = if target.ends_with('/') { format!("{target}{name}") } else { target.to_owned() };
     let (target, data) = openrage_app::reimport::read_file(game_dir, keys.clone(), &target, file)?;
-    cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)
+    cmd_edit(game_dir, &target, Op::Set(data), &format!("Imported {name} into {target}"), keys)?;
+    let game = openrage_app::batch::game_of(game_dir);
+    for warning in openrage_app::rdr2::light_check::of_file(game, &target, file) {
+        eprintln!("warning: {warning}");
+    }
+    Ok(())
 }
 
 pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {

@@ -453,6 +453,10 @@ fn is_made() -> bool {
     return material.more.w > 2.5;
 }
 
+fn is_clear() -> bool {
+    return is_made() && material.more.x > 0.5;
+}
+
 fn made(map: vec4<f32>, colour: vec3<f32>) -> Made {
     let numbers = material.strength;
     let ped = numbers.x < 0.5;
@@ -825,7 +829,8 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
     let c = shade(i, base);
-    if (base.a < 0.3) {
+    // Of glass only what hides nearly all behind it; the rest is blended over (`fs_decal`).
+    if (base.a < 0.3 || (is_clear() && base.a * i.shading.y < 0.75)) {
         discard;
     }
     return vec4<f32>(c.rgb, 1.0);
@@ -873,6 +878,12 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
     let alpha = base.a * i.shading.y;
     if (abs(i.kind - WET) < 0.5) {
         return vec4<f32>(0.0, 0.0, 0.0, alpha * 0.45);
+    }
+    if (is_clear()) {
+        // What the glass mirrors lies on top of what is seen through it: all that is left of a black one.
+        let mirrored = shade(i, vec4<f32>(0.0, 0.0, 0.0, 1.0)).rgb * (1.0 - alpha);
+        let hides = max(max(mirrored.r, mirrored.g), mirrored.b);
+        return vec4<f32>(c.rgb * alpha + mirrored, alpha + hides);
     }
     return vec4<f32>(c.rgb * alpha, alpha);
 }
@@ -1123,6 +1134,7 @@ struct Gpu {
     device_type: wgpu::DeviceType,
 }
 
+#[derive(Clone)]
 struct Draw {
     part: usize,
     drawable: usize,
@@ -1700,9 +1712,10 @@ impl ShineNumbers {
         let (gloss, by) = match gloss {
             Gloss::Green(v) => (v, 1.0),
             Gloss::Alpha(v) => (v, 2.0),
-            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour }) => {
+            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour, clear }) => {
                 let other = f32::from(u8::from(channels == Channels::Other));
-                return Self([other, cavity, fresnel, by_colour, 0.0, 0.0, 1.0, 3.0].map(f32::to_bits));
+                let clear = f32::from(u8::from(clear));
+                return Self([other, cavity, fresnel, by_colour, clear, 0.0, 1.0, 3.0].map(f32::to_bits));
             }
         };
         Self([r, g, b, gloss, fresnel.unwrap_or(-1.0), sheen, f32::from(u8::from(mapped)), by].map(f32::to_bits))
@@ -1855,12 +1868,16 @@ impl Assembly<'_> {
         };
         // Glass is blended over what lies behind it, as decals are.
         let mask = shader.and_then(|s| s.decal);
-        let decal = shader.is_some_and(|s| {
-            mask.is_some()
-                || rage_formats::shaders::is_decal(s.name_hash)
-                || s.glass.is_some()
-                || rage_formats::shaders::is_glass(s.name_hash) && !s.is_solid()
+        let clear = shader.is_some_and(|s| {
+            !s.is_solid() && s.shine.and_then(|shine| shine.surface()).is_some_and(|surface| surface.clear)
         });
+        let decal = clear
+            || shader.is_some_and(|s| {
+                mask.is_some()
+                    || rage_formats::shaders::is_decal(s.name_hash)
+                    || s.glass.is_some()
+                    || rage_formats::shaders::is_glass(s.name_hash) && !s.is_solid()
+            });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
             self.mask_layers(part.drawable, mesh, &mut vertices);
@@ -1893,7 +1910,7 @@ impl Assembly<'_> {
         let shine = ShineNumbers::of(shader.and_then(|s| s.shine).filter(|_| !terrain));
         let group = || push_texture_group(gpu, textures, pictures, plain, shine);
         let texture = *self.texture_of.entry((key, shine)).or_insert_with(group);
-        self.draws.push(Draw {
+        let draw = Draw {
             sphere: bounding_sphere(&vertices),
             part: part_index,
             drawable: part.drawable,
@@ -1902,7 +1919,11 @@ impl Assembly<'_> {
             indices: self.indices.len() as u32..(self.indices.len() + triangles.len()) as u32,
             texture,
             decal,
-        });
+        };
+        // Labels, brown bottles and the shades of lamps have the shader of clear glass too: drawn solid first, they
+        // hide what lies behind them.
+        self.draws.extend(clear.then(|| Draw { decal: false, ..draw.clone() }));
+        self.draws.push(draw);
         self.vertices.extend_from_slice(&vertices);
         self.indices.extend_from_slice(&triangles);
     }
@@ -3071,7 +3092,8 @@ mod tests {
     fn a_surface_of_rdr2_is_told_from_the_shine_of_gta5() {
         use rage_formats::drawable::{Channels, Gloss, Shine, Surface};
         let numbers = |channels| {
-            let surface = Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0 };
+            let surface =
+                Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0, clear: channels == Channels::Other };
             super::ShineNumbers::of(Some(Shine { gloss: Gloss::Rough(surface), ..Shine::DULL }))
         };
         assert!(numbers(Channels::Ped).without_picture() == super::ShineNumbers::default());
@@ -3079,7 +3101,7 @@ mod tests {
         assert!(dull.without_picture() == dull);
         let numbers = |channels| numbers(channels).0.map(f32::from_bits);
         assert_eq!(numbers(Channels::Ped), [0.0, 0.05, 0.5, 1.0, 0.0, 0.0, 1.0, 3.0]);
-        assert_eq!(numbers(Channels::Other)[0], 1.0);
+        assert_eq!(numbers(Channels::Other), [1.0, 0.05, 0.5, 1.0, 1.0, 0.0, 1.0, 3.0]);
     }
 
     #[test]
