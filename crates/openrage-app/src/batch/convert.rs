@@ -50,10 +50,10 @@ pub(super) fn convert(
 
 /// The XML of a file: a collision, and a model of Red Dead Redemption 2, has one of its own.
 fn convert_to_xml(ctx: &Context, path: &Path, vpath: &str, left_out: &mut Vec<String>) -> Result<Vec<String>> {
-    if ctx.game == Game::Rdr2 {
-        if let Some(kind) = model_kind(path) {
-            return convert_model_xml(path, kind, left_out);
-        }
+    if ctx.game == Game::Rdr2
+        && let Some(kind) = model_kind(path)
+    {
+        return convert_model_xml(path, kind, left_out);
     }
     if has_extension(path, "ybn") {
         return convert_collision_xml(ctx.game, path).map(|()| Vec::new());

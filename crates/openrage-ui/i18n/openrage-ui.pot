@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 09:07+0000\n"
+"POT-Creation-Date: 2026-12-30 09:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3895,109 +3895,123 @@ msgstr ""
 msgid "Full screen (F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:58
+#: crates/openrage-ui/ui/windows/replace_model.slint:60
 msgid "Choose file…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:87
-#: crates/openrage-ui/ui/windows/replace_model.slint:87
+#: crates/openrage-ui/ui/windows/replace_model.slint:89
+#: crates/openrage-ui/ui/windows/replace_model.slint:89
 msgid "Replace collision from file"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:87
-#: crates/openrage-ui/ui/windows/replace_model.slint:87
+#: crates/openrage-ui/ui/windows/replace_model.slint:89
+#: crates/openrage-ui/ui/windows/replace_model.slint:89
 msgid "Replace model from file"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:126
+#: crates/openrage-ui/ui/windows/replace_model.slint:128
 msgid ""
 "The meshes of the file become the collision. A material named like one of "
 "the game's collision materials (CONCRETE, for example) gets it."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:127
+#: crates/openrage-ui/ui/windows/replace_model.slint:129
 msgid ""
 "The meshes of the file replace those of the model; its shaders, skeleton and "
 "everything else stay. Export the model to glTF or OBJ first and keep the "
 "names of its materials and objects, then everything finds its place again."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:132
+#: crates/openrage-ui/ui/windows/replace_model.slint:134
+msgid ""
+"The XML of a collision describes all of it, with its boxes, spheres, "
+"capsules and cylinders. Export the collision to XML first and change that."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:140
+msgid "Collision file (.glb, .gltf, .obj, .xml)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:140
 msgid "Collision file (.glb, .gltf, .obj)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:132
-msgid "Model file (.glb, .gltf, .obj)"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/replace_model.slint:133
-msgid "No file chosen yet"
+#: crates/openrage-ui/ui/windows/replace_model.slint:141
+msgid "Model file (.glb, .gltf, .obj, .xml)"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/replace_model.slint:141
+msgid "Model file (.glb, .gltf, .obj)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:142
+msgid "No file chosen yet"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/replace_model.slint:150
 msgid "Further detail levels"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:164
+#: crates/openrage-ui/ui/windows/replace_model.slint:173
 msgid "Add level…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:170
+#: crates/openrage-ui/ui/windows/replace_model.slint:179
 msgid ""
 "Models shown from further away. Without any, the new model is used at every "
 "distance."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:176
-#: crates/openrage-ui/ui/windows/replace_model.slint:176
+#: crates/openrage-ui/ui/windows/replace_model.slint:185
+#: crates/openrage-ui/ui/windows/replace_model.slint:185
 msgid "Collision to replace"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:176
-#: crates/openrage-ui/ui/windows/replace_model.slint:176
+#: crates/openrage-ui/ui/windows/replace_model.slint:185
+#: crates/openrage-ui/ui/windows/replace_model.slint:185
 msgid "Drawable to replace"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:188
+#: crates/openrage-ui/ui/windows/replace_model.slint:197
 msgid ""
 "Objects of the file that are named like one of them replace that one in any "
 "case."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:194
+#: crates/openrage-ui/ui/windows/replace_model.slint:203
 msgid "New collision"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:195
+#: crates/openrage-ui/ui/windows/replace_model.slint:204
 msgid "The collision stays as it is"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:206
-#: crates/openrage-ui/ui/windows/replace_model.slint:206
+#: crates/openrage-ui/ui/windows/replace_model.slint:215
+#: crates/openrage-ui/ui/windows/replace_model.slint:215
 msgid "Copy the structure from"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:214
+#: crates/openrage-ui/ui/windows/replace_model.slint:223
 msgid "Path of another .ybn in the game"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:217
+#: crates/openrage-ui/ui/windows/replace_model.slint:226
 msgid "Only needed when the collision has no triangle mesh of its own."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:221
+#: crates/openrage-ui/ui/windows/replace_model.slint:230
 msgid "Use the file's pictures as textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:227
+#: crates/openrage-ui/ui/windows/replace_model.slint:236
 msgid "Start from the game's original file, not from an already changed one"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:242
+#: crates/openrage-ui/ui/windows/replace_model.slint:251
 msgid "Replaced. Undo (or History) brings the file back as it was."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/replace_model.slint:298
+#: crates/openrage-ui/ui/windows/replace_model.slint:307
 msgid "Changing files needs edit mode."
 msgstr ""
 

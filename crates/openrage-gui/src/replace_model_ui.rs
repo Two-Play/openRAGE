@@ -58,6 +58,11 @@ impl Choice {
         matches!(self.ext().as_str(), "ybn" | "wbn" | "wbd")
     }
 
+    /// Red Dead Redemption 2 also takes descriptions in XML, and so do GTA V's collisions.
+    fn takes_xml(&self) -> bool {
+        self.rdr2 || self.ext() == "ybn"
+    }
+
     /// The models whose collision is replaced along with them.
     fn can_collision(&self) -> bool {
         !self.rdr2 && matches!(self.ext().as_str(), "ydr" | "wft")
@@ -133,6 +138,7 @@ fn view(c: &Choice) -> ReplaceModelView {
     ReplaceModelView {
         path: c.vpath.as_str().into(),
         is_collision: c.is_collision(),
+        takes_xml: c.takes_xml(),
         file: c.file.as_deref().map(text_of).unwrap_or_default(),
         levels: ModelRc::new(VecModel::from(c.levels.iter().map(|p| text_of(p)).collect::<Vec<_>>())),
         can_add_level: c.file.is_some() && c.levels.len() < MAX_FURTHER_LODS,
@@ -291,8 +297,7 @@ fn close() {
 /// Asks for model files; `apply` gets them, at least one.
 fn pick(ui: &AppWindow, several: bool, apply: fn(Vec<PathBuf>)) {
     let weak = ui.as_weak();
-    // Red Dead Redemption 2 also takes descriptions in XML, and so do GTA V's collisions.
-    let xml = with_choice(|c| !several && (c.rdr2 || c.ext() == "ybn")) == Some(true);
+    let xml = with_choice(|c| !several && c.takes_xml()) == Some(true);
     let start = with_choice(|c| c.file.as_ref().and_then(|f| f.parent().map(Path::to_path_buf))).flatten();
     std::thread::spawn(move || {
         let mut kinds = vec!["glb", "gltf", "obj"];

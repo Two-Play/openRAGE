@@ -110,7 +110,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yld` | Cloth | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
-| `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
+| `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
@@ -179,7 +179,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yld` | Cloth | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
-| `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
+| `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
