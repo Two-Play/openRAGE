@@ -135,7 +135,10 @@ fn a_rotation_stored_as_four_floats_keeps_its_signs() {
     turned[0] += 0.01;
     let turned = normalize(turned);
     let new = body(&edited(&res, |a| a.values[0][5] = turned).unwrap());
-    assert!(differing(&old, &new).iter().all(|&(k, f, _)| (k, f) == (0, 5)));
+    // (The new w is below what the channel reaches, so the others get another start and may be rounded.)
+    let others = old.values[0].iter().zip(&new.values[0]).enumerate().filter(|(f, _)| *f != 5);
+    assert!(others.clone().all(|(_, (a, b))| (0..4).all(|c| (a[c] - b[c]).abs() < 1e-5)));
+    assert!(differing(&old, &new).iter().all(|&(k, ..)| k == 0));
     assert!((0..4).all(|c| (new.values[0][5][c] - turned[c]).abs() < 1e-3), "{:?}", new.values[0][5]);
 }
 
