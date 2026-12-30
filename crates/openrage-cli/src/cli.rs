@@ -613,6 +613,11 @@ pub(crate) enum Command {
         /// files (.obj, .mtl, pictures, detail levels) would replace another.
         #[arg(short, long, requires = "export")]
         force: bool,
+        /// Vehicles of GTA IV and V: which extras (`extra_1` …: spoilers, roofs, signs) the .glb and the picture
+        /// have: `all`, `none` or their numbers (`1,5`). Without it the .glb has all of them, each as an object
+        /// of its own, and the picture those the game could show together.
+        #[arg(long, value_name = "WHICH")]
+        extras: Option<String>,
         /// Render a preview image (PNG).
         #[arg(long)]
         render: Option<PathBuf>,

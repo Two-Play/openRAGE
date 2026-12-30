@@ -334,9 +334,15 @@ fn run() -> Result<()> {
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
         Command::Index => cmd_index(&game_dir, keys),
-        Command::Model { path, export, force, render, yaw, anim, outfit } => {
-            let view =
-                ModelOutput { export: export.as_deref(), force, render: render.as_deref(), yaw, anim: anim.as_deref() };
+        Command::Model { path, export, force, extras, render, yaw, anim, outfit } => {
+            let view = ModelOutput {
+                export: export.as_deref(),
+                force,
+                extras: extras.as_deref(),
+                render: render.as_deref(),
+                yaw,
+                anim: anim.as_deref(),
+            };
             cmd_model(&game_dir, &path, outfit, view, keys)
         }
         Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
