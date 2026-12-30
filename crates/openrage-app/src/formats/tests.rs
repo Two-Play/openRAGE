@@ -247,7 +247,8 @@ fn previews_are_what_the_readers_know() {
         |game, r| matches!(game, Game::Gta4 | Game::Gta6) && r.edit == Edit::Text && r.exports == [Format::Text],
         |game, name| match game {
             Game::Gta4 => TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_gta5()) || extension(name) == "gxt",
-            Game::Gta6 => gta6::forms::Form::of(name).is_some_and(gta6::forms::Form::can_import),
+            // (Those with an XML are only exported and imported.)
+            Game::Gta6 => gta6::forms::Form::of(name).is_some_and(|f| f.can_import() && f.extension() == "txt"),
             _ => false,
         },
     );

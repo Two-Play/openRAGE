@@ -110,7 +110,7 @@ fn what_other_games_offer_for_such_a_file_is_explained() {
     navigate::set_game_label("GTA IV");
     let model = item("a.wdr", ItemKind::Resource);
     let told = not_offered(&model, &crate::exports::imports_in(true, &model));
-    assert_eq!(told, "XML: Models and collisions have an XML form for Red Dead Redemption 2 only.");
+    assert_eq!(told, "XML: Models have an XML form for Red Dead Redemption 2 only.");
     navigate::set_game_label("RDR2");
     let model = item("a.ydr", ItemKind::Resource);
     let told = not_offered(&model, &crate::exports::imports_in(true, &model));

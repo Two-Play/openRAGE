@@ -6668,9 +6668,14 @@ msgid "This format describes files of GTA IV and GTA V only."
 msgstr "Este formato solo describe archivos de GTA IV y GTA V."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:280
-msgid "Models and collisions have an XML form for Red Dead Redemption 2 only."
+msgid "Models have an XML form for Red Dead Redemption 2 only."
+msgstr "Los modelos solo tienen una forma XML en Red Dead Redemption 2."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:281
+msgid ""
+"Collisions have an XML form for Red Dead Redemption 2 and GTA VI only."
 msgstr ""
-"Los modelos y las colisiones solo tienen forma XML en Red Dead Redemption 2."
+"Las colisiones solo tienen una forma XML en Red Dead Redemption 2 y GTA VI."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:281
 msgid "The file is text already: edit it, or extract it as it is."
