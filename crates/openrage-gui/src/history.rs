@@ -86,7 +86,7 @@ pub(crate) fn discard_entry(ui: &AppWindow) {
     if crate::with_app(|a| a.listing.as_ref().is_some_and(|l| matches!(l.location, crate::Location::History))) {
         crate::show_history(ui, false);
     }
-    ui.set_status(status.into());
+    ui.set_status(crate::told(&status).into());
     crate::refresh_undo(ui);
 }
 
@@ -118,7 +118,7 @@ pub fn refresh(ui: &AppWindow) {
             };
             HistoryRow {
                 when: ago(now.saturating_sub(e.time)).into(),
-                description: e.description.into(),
+                description: crate::told(&e.description).into(),
                 place: place.into(),
                 group: e.group.unwrap_or_default().into(),
             }

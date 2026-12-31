@@ -908,12 +908,9 @@ fn wire_about(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_load_natives(move || {
         let w = w.clone();
+        let title = crate::file_types::text("Load native names (natives.json in NativeDB format)");
         std::thread::spawn(move || {
-            let Some(file) = rfd::FileDialog::new()
-                .set_title("Load native names (natives.json in NativeDB format)")
-                .add_filter("JSON", &["json"])
-                .pick_file()
-            else {
+            let Some(file) = rfd::FileDialog::new().set_title(title).add_filter("JSON", &["json"]).pick_file() else {
                 return;
             };
             let msg = match openrage_app::natives::import(&file) {
@@ -942,14 +939,16 @@ fn wire_setup(ui: &AppWindow) {
     ui.on_setup_game_dir_edited(move || with_ui(&w, show_folder_hint));
     let w = ui.as_weak();
     ui.on_setup_browse_game(move || {
-        pick_path(w.clone(), false, "Select the game folder", |ui, p| {
+        pick_path(w.clone(), false, crate::file_types::text("Select the game folder"), |ui, p| {
             ui.set_setup_game_dir(p.display().to_string().into());
             show_folder_hint(ui);
         })
     });
     let w = ui.as_weak();
     ui.on_setup_browse_magic(move || {
-        pick_path(w.clone(), true, "Select magic.dat", |ui, p| ui.set_setup_magic_path(p.display().to_string().into()))
+        pick_path(w.clone(), true, crate::file_types::text("Select magic.dat"), |ui, p| {
+            ui.set_setup_magic_path(p.display().to_string().into())
+        })
     });
     let w = ui.as_weak();
     ui.on_setup_download_magic(move || download_magic(w.clone()));

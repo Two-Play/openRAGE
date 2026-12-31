@@ -62,7 +62,7 @@ pub(crate) fn active() -> bool {
 
 fn needs_edit_mode(ui: &AppWindow) -> bool {
     if !ui.get_edit_mode() {
-        ui.set_status("Unlock editing first.".into());
+        ui.set_status(told("Unlock editing first.").into());
         return true;
     }
     // A name or file dialog may be answered after another task started.
@@ -126,7 +126,7 @@ fn finish(ui: &AppWindow, result: Result<(String, String), String>) {
         Ok((status, select)) => {
             let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
             drop_ui::show_copied(ui, false, &current, Some(&select));
-            ui.set_status(status.into());
+            ui.set_status(told(&status).into());
         }
         Err(e) => show_error(ui, e),
     }
@@ -135,8 +135,9 @@ fn finish(ui: &AppWindow, result: Result<(String, String), String>) {
 /// Import files…: picks files and copies them like a drop (the dialog asks where).
 pub(crate) fn import(ui: &AppWindow) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Import files");
     std::thread::spawn(move || {
-        let Some(files) = rfd::FileDialog::new().set_title("Import files").pick_files() else { return };
+        let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| drop_ui::files_dropped(&ui, files));
     });
 }
@@ -191,7 +192,7 @@ pub(crate) fn replace_with(ui: &AppWindow, item: &Item, source: PathBuf) {
             match result {
                 Ok(_) => {
                     drop_ui::show_copied(&ui, job.root == LooseRoot::Overlay, &current, Some(&name));
-                    ui.set_status(job.description.into());
+                    ui.set_status(told(&job.description).into());
                 }
                 Err(e) => show_error(&ui, format!("{} failed: {e:#}", job.description)),
             }

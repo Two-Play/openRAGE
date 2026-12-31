@@ -32,7 +32,10 @@ fn asked_for() -> Vec<String> {
                 let code = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
                 let code: String = code.split("\\\n").map(str::trim_start).collect();
                 let code = code.split("(\n").map(str::trim_start).collect::<Vec<_>>().join("(");
-                for call in ["(text(\"", " text(\"", "text_with(\"", "kv(\"", "note(\""] {
+                let english = |title: &str| !title.starts_with('"') && !title.starts_with("format!(\"");
+                let titled = code.split(".set_title(").skip(1).all(english);
+                assert!(titled, "a file dialog's title is not translated in {}", path.display());
+                for call in ["(text(\"", " text(\"", "::text(\"", "text_with(\"", "kv(\"", "note(\""] {
                     found.extend(code.split(call).skip(1).filter_map(|c| Some(c.split_once('"')?.0.to_owned())));
                 }
             }
@@ -47,7 +50,7 @@ fn every_text_can_be_translated() {
     let listed: HashSet<String> = ui.global::<FileTexts>().get_all().iter().map(|t| t.en.to_string()).collect();
     let asked = asked_for();
     assert!(asked.iter().any(|t| t == "Import into {}"), "the search finds the texts");
-    let wanted = table_texts().into_iter().map(str::to_owned).chain(asked);
+    let wanted = table_texts().into_iter().chain(crate::told::sentences()).map(str::to_owned).chain(asked);
     let missing: HashSet<String> = wanted.filter(|t| !listed.contains(t)).collect();
     assert!(missing.is_empty(), "not in file_texts.slint: {missing:#?}");
 }

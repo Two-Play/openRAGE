@@ -207,10 +207,9 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
     let (w, main) = (win.as_weak(), ui.as_weak());
     win.on_install(move || {
         let (w, main) = (w.clone(), main.clone());
+        let title = crate::file_types::text("Install an ASI mod");
         std::thread::spawn(move || {
-            let Some(file) =
-                rfd::FileDialog::new().set_title("Install an ASI mod").add_filter("ASI mod", &["asi"]).pick_file()
-            else {
+            let Some(file) = rfd::FileDialog::new().set_title(title).add_filter("ASI mod", &["asi"]).pick_file() else {
                 return;
             };
             let _ = w.upgrade_in_event_loop(move |win| install_file(&win, &main, &file));

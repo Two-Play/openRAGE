@@ -204,7 +204,7 @@ pub(crate) fn show_folder_hint(ui: &AppWindow) {
     ui.set_setup_detected_value(matching);
 }
 
-pub(crate) fn pick_path(w: Weak<AppWindow>, file: bool, title: &'static str, apply: fn(&AppWindow, PathBuf)) {
+pub(crate) fn pick_path(w: Weak<AppWindow>, file: bool, title: String, apply: fn(&AppWindow, PathBuf)) {
     std::thread::spawn(move || {
         let dialog = rfd::FileDialog::new().set_title(title);
         let picked = if file { dialog.add_filter("Key blob", &["dat"]).pick_file() } else { dialog.pick_folder() };

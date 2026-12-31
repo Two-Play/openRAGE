@@ -67,17 +67,15 @@ pub(crate) fn after_mods_change(ui: &AppWindow, current: &str) {
     ui.set_mods_overlay(true);
     rebuild_tree(ui);
     // At once: a folder that is shown later clears the message of what was done.
-    navigate_nearest(ui, current);
+    show_again(ui, current);
     refresh_undo(ui);
 }
 
 pub(crate) fn pick_package(ui: &AppWindow) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Install OpenIV package");
     std::thread::spawn(move || {
-        let Some(file) = rfd::FileDialog::new()
-            .set_title("Install OpenIV package")
-            .add_filter("OpenIV package", &["oiv"])
-            .pick_file()
+        let Some(file) = rfd::FileDialog::new().set_title(title).add_filter("OpenIV package", &["oiv"]).pick_file()
         else {
             return;
         };
@@ -92,7 +90,7 @@ pub(crate) fn pick_package(ui: &AppWindow) {
 pub(crate) fn refuse_while_writing(ui: &AppWindow) -> bool {
     let writing = with_app(|a| a.busy) || oiv_install_ui::installing();
     if writing {
-        ui.set_status(WAIT_FOR_TASK.into());
+        ui.set_status(told(WAIT_FOR_TASK).into());
         history::refresh(ui);
     }
     writing

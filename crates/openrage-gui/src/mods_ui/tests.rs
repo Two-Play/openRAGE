@@ -268,6 +268,12 @@ fn after_a_change_the_folder_is_shown_before_the_message() {
     // Shown later, the folder would clear the status line that says what was done.
     let shown = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()));
     assert_eq!(shown.as_deref(), Some("common.rpf/data"));
+    // What was selected before the change still is.
+    let selected = || with_app(|a| a.listing.as_ref()?.items.get(a.selected?).map(|i| i.name.clone()));
+    let name = with_app(|a| a.listing.as_ref()?.items.last().map(|i| i.name.clone())).expect("a file");
+    refresh_files(&ui, Some(&name));
+    after_mods_change(&ui, "common.rpf/data");
+    assert_eq!(selected(), Some(name));
     after_mods_change(&ui, "common.rpf/data/deleted");
     let shown = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()));
     assert_eq!(shown.as_deref(), Some("common.rpf/data"), "the folder above one that is gone");

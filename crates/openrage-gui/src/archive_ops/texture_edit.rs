@@ -59,11 +59,10 @@ pub(super) enum Picked {
 }
 
 /// Removal of the selected texture, or a picture or DDS file the user picks; `None` when the pick is cancelled.
-pub(super) fn pick(action: TextureAction, (_, _, _, selected): &OpenDictionary) -> Option<Picked> {
+pub(super) fn pick(action: TextureAction, title: String, (_, _, _, selected): &OpenDictionary) -> Option<Picked> {
     if action == TextureAction::Remove {
         return Some(Picked::Remove(selected.clone().unwrap_or_default()));
     }
-    let title = if action == TextureAction::Replace { "Replace texture" } else { "Add texture" };
     let file = rfd::FileDialog::new()
         .set_title(title)
         .add_filter("Pictures and DDS textures", &["png", "jpg", "jpeg", "tga", "bmp", "webp", "dds"])
@@ -82,7 +81,7 @@ pub(super) fn write(ui: &AppWindow, (game_dir, keys, ytd, _): OpenDictionary, pi
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
-    let writing = format!("Writing the changed dictionary into the {} folder…", write_folder());
+    let writing = told("Writing the changed dictionary…");
     // A large picture takes a while to encode: say so before it starts.
     let status = match picked {
         Picked::File { .. } => "Converting the picture…".into(),
@@ -103,7 +102,7 @@ pub(super) fn write(ui: &AppWindow, (game_dir, keys, ytd, _): OpenDictionary, pi
                 let msg = format!("{e:#}");
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     set_busy(&ui, false, String::new());
-                    ui.set_status(msg.into());
+                    ui.set_status(told(&msg).into());
                 });
                 return;
             }
@@ -169,9 +168,9 @@ pub(super) fn show_written(
         ui.set_mods_overlay(true);
         rebuild_tree(ui);
         // At once: a list that is shown later clears the message below.
-        navigate_nearest(ui, ytd);
+        show_again(ui, ytd);
         refresh_undo(ui);
         msg = noted(msg);
     }
-    ui.set_status(msg.into());
+    ui.set_status(told(&msg).into());
 }

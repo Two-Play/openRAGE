@@ -14,8 +14,12 @@ pub(crate) fn ask(ui: &AppWindow, action: &str) {
         return;
     }
     let weak = ui.as_weak();
+    let title = if export {
+        crate::file_types::text("Export the mods folder")
+    } else {
+        crate::file_types::text("Install files into the mods folder")
+    };
     std::thread::spawn(move || {
-        let title = if export { "Export the mods folder" } else { "Install files into the mods folder" };
         let dialog = rfd::FileDialog::new().set_title(title);
         let path = match (export, zip) {
             (true, true) => dialog.set_file_name("gta6-mods.zip").add_filter("ZIP file", &["zip"]).save_file(),

@@ -145,7 +145,7 @@ fn done(
     started: Instant,
     select: Option<String>,
 ) {
-    let mut message = written_message(result, started);
+    let mut message = told(&written_message(result, started));
     set_busy(ui, false, String::new());
     if result.is_ok() && !target.on_disk {
         // The change lives in the mods folder: show the game as it sees itself.
@@ -159,7 +159,7 @@ fn done(
         if let Some(shown) = shown.filter(|s| s == &target.vpath || Some(s) == browser::parent(&target.vpath).as_ref())
         {
             // At once: a list that is shown later clears the message below.
-            navigate_nearest(ui, &shown);
+            show_again(ui, &shown);
         }
         refresh_undo(ui);
         message = noted(message);
@@ -194,7 +194,7 @@ fn ask(ui: &AppWindow, state: &Shared, pick: impl FnOnce() -> Option<Change> + S
     });
 }
 
-fn pictures(title: &str) -> rfd::FileDialog {
+fn pictures(title: String) -> rfd::FileDialog {
     rfd::FileDialog::new().set_title(title).add_filter("Pictures and DDS textures", &textures::PICTURE_EXTENSIONS)
 }
 
@@ -218,9 +218,10 @@ pub(crate) fn new_dictionary(ui: &AppWindow) {
         return;
     };
     let weak = ui.as_weak();
+    let title = crate::file_types::text("New texture dictionary");
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("New texture dictionary")
+            .set_title(title)
             .add_filter("Texture dictionary", &[extension])
             .set_file_name(format!("textures.{extension}"))
             .save_file()
@@ -272,15 +273,18 @@ pub(super) fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
             });
         };
     }
-    on!(on_import_files, |ui, _win, state| ask(&ui, &state, || {
-        pictures("Import textures").pick_files().map(Change::Files)
-    }));
-    on!(on_import_folder, |ui, _win, state| ask(&ui, &state, || {
-        pictures("Import textures").pick_folder().map(|f| Change::Files(vec![f]))
-    }));
+    on!(on_import_files, |ui, _win, state| {
+        let title = crate::file_types::text("Import textures");
+        ask(&ui, &state, || pictures(title).pick_files().map(Change::Files));
+    });
+    on!(on_import_folder, |ui, _win, state| {
+        let title = crate::file_types::text("Import textures");
+        ask(&ui, &state, || pictures(title).pick_folder().map(|f| Change::Files(vec![f])));
+    });
     on!(on_replace, |ui, win, state| {
         if let Some(name) = picked(&win, &state) {
-            ask(&ui, &state, move || pictures("Replace texture").pick_file().map(|f| Change::Replace(name, f)));
+            let title = crate::file_types::text("Replace texture");
+            ask(&ui, &state, move || pictures(title).pick_file().map(|f| Change::Replace(name, f)));
         }
     });
     on!(on_remove, |ui, win, state| {

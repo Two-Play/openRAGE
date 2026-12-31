@@ -366,9 +366,9 @@ pub(crate) fn delete_selected(ui: &AppWindow) {
 
 /// Asks for WAV files or an `.oac` to import into `opened`.
 pub(crate) fn pick_import(ui: &AppWindow, opened: Opened) {
+    let title = file_types::text_with("Import into {}", &container_window::file_name(&opened.vpath));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let title = format!("Import sounds into {}", container_window::file_name(&opened.vpath));
         let dialog = rfd::FileDialog::new().set_title(title).add_filter("WAV or .oac", &["wav", "WAV", "oac", "OAC"]);
         let Some(files) = dialog.pick_files() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
@@ -389,9 +389,10 @@ pub(crate) fn import_files(ui: &AppWindow, opened: &Opened, files: &[PathBuf]) {
 
 /// Asks for the WAV file that replaces the sound `id` of `opened`.
 pub(crate) fn pick_replacement(ui: &AppWindow, opened: Opened, id: u32) {
+    let title = file_types::text_with("Replace a sound of {}", &container_window::file_name(&opened.vpath));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let dialog = rfd::FileDialog::new().set_title(format!("Replace sound {id:08x}"));
+        let dialog = rfd::FileDialog::new().set_title(title);
         let Some(file) = dialog.add_filter("WAV audio", &["wav", "WAV"]).pick_file() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             bring_to_front(&ui);
@@ -403,8 +404,9 @@ pub(crate) fn pick_replacement(ui: &AppWindow, opened: Opened, id: u32) {
 /// Lets the user pick a WAV for all channels of the opened stream and shows the dialog.
 pub(crate) fn pick_stream_replacement(ui: &AppWindow, opened: Opened) {
     let weak = ui.as_weak();
+    let title = file_types::text_with("Replace the channels of {}", &container_window::file_name(&opened.vpath));
     std::thread::spawn(move || {
-        let dialog = rfd::FileDialog::new().set_title("Replace the stream's channels");
+        let dialog = rfd::FileDialog::new().set_title(title);
         let Some(file) = dialog.add_filter("WAV audio", &["wav", "WAV"]).pick_file() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             bring_to_front(&ui);
@@ -504,7 +506,7 @@ pub(crate) fn replaces_sounds(name: &str, file: &Path) -> bool {
 
 /// "Import WAV…" on a container of the archive folder shown: asks for WAV files named after its sounds.
 pub(crate) fn pick_wavs(ui: &AppWindow, vpath: String, name: String) {
-    let title = file_types::text_with("Import into {}", &name);
+    let title = file_types::text_with("Import WAV files into {}", &name);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let dialog = rfd::FileDialog::new().set_title(title).add_filter("WAV", &["wav", "WAV"]);
@@ -539,7 +541,7 @@ pub(crate) fn offer_entry(ui: &AppWindow, vpath: &str, name: &str, source: Sourc
 /// Reads the new sounds and the container, writes the new container, then opens the drop dialog for it.
 fn offer(ui: &AppWindow, target: AwcTarget, source: Source) {
     let (Some(game_dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
-    ui.set_status(format!("Converting audio for {}…", target.name).into());
+    ui.set_status(text_with("Converting audio for {}…", &target.name).into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = convert(&game_dir, keys, &target, &source);

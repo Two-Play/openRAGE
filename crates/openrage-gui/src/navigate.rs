@@ -213,6 +213,22 @@ pub(crate) fn navigate_nearest(ui: &AppWindow, path: &str) {
     }
 }
 
+/// After a change: `path` again (see [`navigate_nearest`]), with the row that was selected.
+pub(crate) fn show_again(ui: &AppWindow, path: &str) {
+    let selected = |a: &mut App| {
+        let l = a.listing.as_ref().filter(|l| l.vpath == path)?;
+        Some(l.items.get(a.selected?)?.name.clone())
+    };
+    let name = with_app(selected);
+    navigate_nearest(ui, path);
+    let there = |a: &mut App| {
+        a.listing.as_ref().is_some_and(|l| l.vpath == path && l.items.iter().any(|i| Some(&i.name) == name.as_ref()))
+    };
+    if with_app(there) {
+        refresh_files(ui, name.as_deref());
+    }
+}
+
 /// Search results, changes and history are not folders; true when `path` was one.
 fn navigate_special(ui: &AppWindow, path: &str, record: bool) -> bool {
     if let Some(query) = browser::search_query(path) {
