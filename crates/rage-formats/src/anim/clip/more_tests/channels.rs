@@ -91,15 +91,20 @@ fn cached_quaternions_start_with_index_zero() {
 }
 
 #[test]
-fn an_rdr2_float_is_interpolated_between_chunk_starts() {
-    let mut p = words(&[5, 4 | 8 << 8]);
-    p.extend(floats(&[1.0, 0.0]));
-    p.extend([0, 10, 20, 0]);
-    let (ch, pos) = read(9, &p, 100);
-    assert_eq!(pos, 20);
+fn an_rdr2_packed_channel_applies_quantum_and_offset() {
+    let mut words5 = [0u32; 5];
+    words5[0] = 100 | 0b1000 << 7 | 0b100 << 11;
+    for (lane, z) in [2u32, 1, 4, 0].iter().enumerate() {
+        words5[1 + lane] = *z;
+    }
+    words5[1] |= 3 << 3;
+    let mut p = words(&[4 + 5, 7 << 8 | 1 << 16]);
+    p.extend(floats(&[0.5, 1.0]));
+    p.extend(words(&words5));
+    let (ch, pos) = read(9, &p, 6);
+    assert_eq!(pos, p.len());
     let Channel::LinearFloat(v) = ch else { panic!("{ch:?}") };
-    assert_eq!(v.len(), 100);
-    assert_eq!([v[0], v[32], v[64], v[99]], [10.0, 15.0, 20.0, 20.0]);
+    assert_eq!(v, [51.0, 51.5, 51.5, 52.5, 53.5, 53.5]);
 }
 
 #[test]

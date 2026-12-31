@@ -70,7 +70,7 @@ impl StoredChannel {
                 };
                 (3, self.frames.iter().map(entry).collect::<Option<_>>()?)
             }
-            10 => (2, packed_float(self.params.get(16..)?, frames, word(1)?).ok()?),
+            10 => (2, packed_float::<8>(self.params.get(16..)?, frames, word(1)?).ok()?),
             _ => return None,
         };
         let (quantum, offset) = (f32::from_bits(word(at)?), f32::from_bits(word(at + 1)?));

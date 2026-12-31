@@ -11,12 +11,43 @@ fn steps(track: usize, component: usize, frames: usize, offset: f32) -> StoredCh
     StoredChannel { track, component, kind: QUANTIZE_FLOAT, params, bits: 10, frames }
 }
 
-/// A curve with these values (in hundredths) at every 64th frame.
-fn curve(track: usize, component: usize, starts: [u8; 4]) -> StoredChannel {
-    let mut params = [5u32, 8 << 8].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+fn push_bits(out: &mut Vec<bool>, val: u32, n: usize) {
+    out.extend((0..n).map(|i| (val >> i) & 1 != 0));
+}
+
+fn bits_to_words(bits: &[bool]) -> Vec<u32> {
+    let mut words = vec![0u32; bits.len().div_ceil(32)];
+    for (i, _) in bits.iter().enumerate().filter(|&(_, &b)| b) {
+        words[i / 32] |= 1 << (i % 32);
+    }
+    words
+}
+
+/// A valid four-lane RDR2 packed channel (`kind 9`) that steps from `start` to `start + 1`
+/// (in hundredths) at frame 1 and holds `start + 1` for the rest of the block.
+fn packed_curve(track: usize, component: usize, frames: usize, start: u8) -> StoredChannel {
+    let chunks = frames.div_ceil(64).max(1);
+    let (c1, c2) = (4usize, 8usize);
+    let mut header_bits = Vec::new();
+    for ch in 0..chunks {
+        push_bits(&mut header_bits, u32::from(ch > 0) * 2, c1);
+    }
+    for ch in 0..chunks {
+        push_bits(&mut header_bits, u32::from(start) + u32::from(ch > 0), c2);
+    }
+    let total_groups: usize = (0..chunks).map(|ch| (frames - ch * 64).min(64).saturating_sub(1).div_ceil(4)).sum();
+    // Group 0 has unary width 2 (`001`); every following group has unary width 0 (`1`).
+    header_bits.extend([false, false, true]);
+    header_bits.resize(header_bits.len() + total_groups.saturating_sub(1), true);
+    let mut words = bits_to_words(&header_bits);
+    // One 4-lane group: lane 0 delta +1 (zigzag 2), lane 1 delta -1 (zigzag 1), lanes 2..3 zero.
+    words.extend([2u32, 1, 0, 0]);
+    let num_ints = 4 + words.len() as u32;
+    let counts = (c1 as u32) | ((c2 as u32) << 8) | (1u32 << 16);
+    let mut params = [num_ints, counts].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     params.extend([0.01f32, 0.0].iter().flat_map(|v| v.to_le_bytes()));
-    params.extend(starts);
-    StoredChannel { track, component, kind: CURVE, params, bits: 0, frames: Vec::new() }
+    params.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+    StoredChannel { track, component, kind: PACKED, params, bits: 0, frames: Vec::new() }
 }
 
 fn still(track: usize, kind: usize, values: &[f32]) -> StoredChannel {
@@ -28,7 +59,7 @@ fn still(track: usize, kind: usize, values: &[f32]) -> StoredChannel {
 fn channels(frames: usize) -> Vec<StoredChannel> {
     let derived = StoredChannel { component: 1, ..still(0, CACHED_QUATERNION, &[]) };
     let mut out: Vec<StoredChannel> = (0..3).map(|c| steps(0, c, frames, 0.1 * c as f32)).collect();
-    out.extend([derived, steps(1, 0, frames, -1.0), curve(1, 1, [10, 200, 50, 80]), steps(1, 2, frames, 3.0)]);
+    out.extend([derived, steps(1, 0, frames, -1.0), packed_curve(1, 1, frames, 10), steps(1, 2, frames, 3.0)]);
     out.extend([still(2, 1, &[1.0, 2.0, 3.0]), still(3, 2, &[0.5])]);
     out.sort_by_key(|c| c.kind);
     out
@@ -232,30 +263,30 @@ fn only_the_blocks_with_the_changed_frame_are_new() {
 }
 
 #[test]
-fn a_curve_that_is_not_read_in_full_stays_or_is_replaced_whole() {
+fn a_packed_curve_stays_verbatim_when_untouched_and_supports_single_frame_and_length_edits() {
     let res = dictionary(&[100]);
-    let curves = |res: &Resource| {
+    let packed = |res: &Resource| {
         let all = stored_channels(res, blocks_of(res)[0], Layout::Rdr2).unwrap();
-        all.into_iter().filter(|c| c.kind == CURVE).collect::<Vec<_>>()
+        all.into_iter().filter(|c| c.kind == PACKED).collect::<Vec<_>>()
     };
+    // Editing another component keeps the kind-9 channel byte-for-byte intact.
     let new = edited(&res, |a| a.values[1][7][0] = -0.99).unwrap();
-    assert_eq!((curves(&new).len(), curves(&new)), (1, curves(&res)));
-    let text = refusal(&res, |a| a.values[1][7][1] = 0.9);
-    assert!(text.contains("every 64th frame"), "{text}");
-    let new = edited(&res, |a| (0..100).for_each(|f| a.values[1][f][1] = 5.0 + f as f32 * 0.1)).unwrap();
-    assert!(curves(&new).is_empty() && (body(&new).values[1][30][1] - 8.0).abs() < 1e-3);
-    // Without its real values it cannot become longer either.
-    let longer = |a: &mut NewAnimation| a.values.iter_mut().for_each(|v| v.push(v[0]));
-    let text = refusal(&res, longer);
-    assert!(text.contains("number of frames"), "{text}");
-}
-
-#[test]
-fn a_short_curve_looks_still_and_is_not_made_so() {
-    let res = dictionary(&[40]);
-    assert!(body(&res).values[1].iter().all(|v| v[1] == body(&res).values[1][0][1]));
-    let text = refusal(&res, |a| a.values[1].iter_mut().for_each(|v| v[1] = 0.7));
-    assert!(text.contains("every 64th frame"), "{text}");
+    assert_eq!((packed(&new).len(), packed(&new)), (1, packed(&res)));
+    // Editing a single frame of the kind-9 channel succeeds without disturbing neighbours.
+    let new = edited(&res, |a| a.values[1][7][1] = 0.9).unwrap();
+    assert!(packed(&new).is_empty());
+    assert!(differing(&body(&res), &body(&new)).iter().all(|&(t, _, c)| (t, c) == (1, 1)));
+    assert!((body(&new).values[1][7][1] - 0.9).abs() < 1e-5);
+    for (f, (a, b)) in body(&res).values[1].iter().zip(&body(&new).values[1]).enumerate() {
+        if f != 7 {
+            assert!((a[1] - b[1]).abs() < 1e-5, "frame {f}: {} vs {}", a[1], b[1]);
+        }
+    }
+    // Changing the number of frames succeeds and preserves the decoded values.
+    let new = edited(&res, |a| a.values.iter_mut().for_each(|v| v.push(v[0]))).unwrap();
+    assert_eq!(body(&new).values[1].len(), 101);
+    assert!((body(&new).values[1][0][1] - 0.10).abs() < 1e-4);
+    assert!((body(&new).values[1][50][1] - 0.11).abs() < 1e-4);
 }
 
 #[test]
