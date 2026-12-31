@@ -224,8 +224,9 @@ fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, Re
     Ok(frames)
 }
 
-/// How far the length of a rotation may be from 1: what rounding makes of it.
-const LENGTH_TOLERANCE: f32 = 1e-3;
+/// How far the length of a rotation may be from 1. Rounding and packing take the game's own rotations of four
+/// stored floats up to 0.037 away from it, so anything closer than this is taken for a rotation.
+const LENGTH_TOLERANCE: f32 = 0.05;
 
 /// Refuses new rotations that are none: they would be stored with other numbers than the ones given.
 fn check_rotations(template: &Animation, new: &NewAnimation) -> Result<(), ResourceError> {

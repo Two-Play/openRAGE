@@ -191,6 +191,23 @@ fn what_does_not_fit_the_template_is_refused() {
 }
 
 #[test]
+fn a_rotation_of_nearly_unit_length_is_taken() {
+    let write = |scale: f32| {
+        let mut new = moving(4);
+        new.values[0][1] = new.values[0][1].map(|c| c * scale);
+        write_rdr2(&template(), &Edit { animations: vec![new], ..Default::default() })
+    };
+    // As far from unit length as rotations in the game's files are.
+    for scale in [0.963, 0.9989, 1.03] {
+        let written = write(scale).unwrap();
+        check_values(&written, &moving(4));
+    }
+    for scale in [0.9, 1.1] {
+        assert!(write(scale).map(|_| ()).unwrap_err().to_string().contains("add up to 1"));
+    }
+}
+
+#[test]
 fn rewriting_a_written_file_keeps_its_frames() {
     let new = moving(70);
     let written = write_rdr2(&template(), &Edit { animations: vec![new.clone()], ..Default::default() }).unwrap();
