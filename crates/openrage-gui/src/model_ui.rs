@@ -174,11 +174,20 @@ pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
     let loading = loading::file(ui, ycd.as_deref().unwrap_or(&model));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let result = load_model_preview(&game_dir, keys.clone(), &model);
-        // A cutscene's animation is large: read here, not when the window opens.
-        let animation = ycd
-            .filter(|_| result.is_ok())
-            .map(|vpath| viewer::Animation { dict: openrage_app::anim::load_clips(&game_dir, keys, &vpath), vpath });
+        // A cutscene's animation is large: read here, not when the window opens, and beside the model.
+        let (result, animation) = std::thread::scope(|scope| {
+            let clips = ycd.map(|vpath| {
+                let keys = keys.clone();
+                let (game_dir, path) = (&game_dir, vpath.clone());
+                (vpath, scope.spawn(move || openrage_app::anim::load_clips(game_dir, keys, &path)))
+            });
+            let result = load_model_preview(&game_dir, keys, &model);
+            let animation = clips.map(|(vpath, dict)| {
+                let dict = dict.join().unwrap_or_else(|_| Err(anyhow::anyhow!("the file could not be read")));
+                viewer::Animation { dict, vpath }
+            });
+            (result, animation)
+        });
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let _loading = loading;
             match result {
@@ -275,13 +284,7 @@ fn rdr2_ped_candidates(index: &Index, game_dir: &Path, profile: &suggest::Profil
         return Vec::new();
     }
     // The game has some 90,000 `.ymt` files; the outfit files are among them.
-    let outfits: Vec<String> = search_paths(index, ".ymt", 200_000)
-        .into_iter()
-        .filter(|v| {
-            let (dir, name) = v.rsplit_once('/').unwrap_or(("", v));
-            openrage_app::models::is_rdr2_ped_file(name, dir)
-        })
-        .collect();
+    let outfits: Vec<String> = search_paths(index, ".ymt", 200_000).into_iter().filter(|v| is_rdr2_outfit(v)).collect();
     suggest::rdr2_ped_candidates(game_dir, outfits)
 }
 
@@ -322,6 +325,54 @@ fn vehicle_models(index: &Index) -> Vec<String> {
     vehicles.sort_by_key(|v| (suggest::model_stem(v), v.starts_with("update"), v.len()));
     vehicles.dedup_by(|a, b| suggest::model_stem(a) == suggest::model_stem(b));
     vehicles
+}
+
+/// The models a dictionary or its clips are named after and that fit it: found by their names, so at once.
+fn sure_models(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, profile: &suggest::Profile) -> Vec<String> {
+    let game = openrage_app::detect::game_of(game_dir, &["gta4", "rdr2"]);
+    if game == Some(Game::Gta4) {
+        return Vec::new();
+    }
+    let Some(index) = index_path(game_dir).filter(|p| p.exists()).and_then(|p| Index::open(&p).ok()) else {
+        return Vec::new();
+    };
+    let mut candidates = skeleton_candidates(game_dir, keys, &named_models(&index, profile));
+    if game == Some(Game::Rdr2) {
+        let outfits = profile.hints.iter().take(80).flat_map(|hint| {
+            search_paths(&index, &format!("{hint}.ymt"), 20).into_iter().filter(|v| suggest::model_stem(v) == *hint)
+        });
+        candidates.extend(suggest::rdr2_ped_candidates(game_dir, outfits.filter(|v| is_rdr2_outfit(v)).collect()));
+    }
+    suggest::named(profile, candidates)
+}
+
+/// The models of RDR2 with these names, through the search index: people and animals by their outfits, others by their
+/// fragment or drawable. The update's come before the ones they replace.
+pub(crate) fn rdr2_models(game_dir: &Path, names: &[&str]) -> Vec<Option<String>> {
+    let Some(index) = index_path(game_dir).filter(|p| p.exists()).and_then(|p| Index::open(&p).ok()) else {
+        return vec![None; names.len()];
+    };
+    names.iter().map(|name| best_rdr2_model(name, search_paths(&index, name, 200))).collect()
+}
+
+fn best_rdr2_model(name: &str, found: Vec<String>) -> Option<String> {
+    let rank = |v: &String| {
+        let of_kind = if is_rdr2_outfit(v) {
+            0
+        } else if v.ends_with(".yft") {
+            1
+        } else {
+            2
+        };
+        (of_kind, !v.starts_with("update"))
+    };
+    let fits = |v: &String| suggest::model_stem(v) == name && (is_rdr2_outfit(v) || is_model(v));
+    found.into_iter().filter(fits).min_by_key(rank)
+}
+
+fn is_rdr2_outfit(vpath: &str) -> bool {
+    let (dir, name) = vpath.rsplit_once('/').unwrap_or(("", vpath));
+    openrage_app::models::is_rdr2_ped_file(name, dir)
 }
 
 /// Objects sharing a word of the dictionary or clip names: the
@@ -737,7 +788,16 @@ pub(crate) fn is_gta6_clips(lower: &str) -> bool {
 struct ClipFacts {
     info: Meta,
     models: Vec<String>,
+    /// Whether the clips have animations: those of a cutscene can be in files that are missing.
+    playable: bool,
+    /// Whether more models are being looked for.
+    more: bool,
+    /// A cutscene that plays as a whole (RDR2).
+    scene: bool,
 }
+
+/// Said of a dictionary whose clips have nothing to play.
+const NO_ANIMATIONS: &str = "The animations of these clips are in other files, which were not found.";
 
 /// A double-clicked clip dictionary that opens as soon as its models are found.
 pub(crate) struct ClipOpening {
@@ -746,8 +806,14 @@ pub(crate) struct ClipOpening {
     _loading: loading::Loading,
 }
 
-/// Reads a clip dictionary and looks for the models it fits (slow: runs off the UI thread).
-fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyhow::Result<ClipFacts> {
+/// Reads a clip dictionary and looks for the models it fits (slow: runs off the UI thread). The models its clips are
+/// named after are found at once: `first` gets them before the others are looked for.
+fn clip_facts(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: &str,
+    first: impl Fn(ClipFacts),
+) -> anyhow::Result<ClipFacts> {
     let dict = openrage_app::anim::load_clips(game_dir, keys.clone(), vpath)?;
     let profile = suggest::Profile::new(vpath, &dict);
     let mut info = vec![kv("Clips", dict.clips.len()), kv("Animations", dict.animations.len())];
@@ -760,13 +826,34 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
     let more = if dict.clips.len() > 12 { ", …" } else { "" };
     info.push(kv("Clips", format!("{}{more}", names.join(", "))));
-    info.push(note("Pick a model to play the animation on it; double-click the file opens the first."));
+    if !dict.clips.is_empty() && dict.animations.is_empty() {
+        info.push(note(NO_ANIMATIONS));
+        return Ok(ClipFacts { info, models: Vec::new(), playable: false, more: false, scene: false });
+    }
+    let scene = openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(Game::Rdr2)
+        && !openrage_app::cutscene::rdr2_sections(dict.clips.iter().map(|c| c.name.as_str())).is_empty();
+    info.push(note(if scene {
+        "Double-click the file to play the whole cutscene; pick a model to play its part alone."
+    } else {
+        "Pick a model to play the animation on it; double-click the file opens the first."
+    }));
+    if scene {
+        // It can open at once.
+        first(ClipFacts { info: info.clone(), models: Vec::new(), playable: true, more: true, scene });
+    }
     let models = if gta6 {
         openrage_app::gta6_models::animation_models(game_dir, vpath, &dict)
     } else {
-        suggest_models(game_dir, keys, &profile)
+        let mut models = sure_models(game_dir, keys.clone(), &profile);
+        if !models.is_empty() {
+            first(ClipFacts { info: info.clone(), models: models.clone(), playable: true, more: true, scene });
+        }
+        // (Those shown already stay where they are.)
+        let others = suggest_models(game_dir, keys, &profile);
+        models.extend(others.into_iter().filter(|m| !models.contains(m)).collect::<Vec<_>>());
+        models
     };
-    Ok(ClipFacts { info, models })
+    Ok(ClipFacts { info, models, playable: true, more: false, scene })
 }
 
 /// Selecting a `.ycd` (or `.yad`, `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.
@@ -792,10 +879,14 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
 
 /// Double click on a clip dictionary: plays it on the first model it fits, once that is known.
 pub(crate) fn open_clip_dictionary(ui: &AppWindow, vpath: String) {
-    let (first, looking) = with_app(|a| {
+    let (first, looking, scene) = with_app(|a| {
         let shown = a.suggest_ycd == vpath;
-        (a.suggestions.first().filter(|_| shown).cloned(), shown && a.suggest_pending)
+        (a.suggestions.first().filter(|_| shown).cloned(), shown && a.suggest_pending, shown && a.suggest_scene)
     });
+    if scene {
+        crate::scene::open_rdr2(ui, vpath);
+        return;
+    }
     if let Some(model) = first {
         open_model_with_animation(ui, model, vpath);
         return;
@@ -824,8 +915,13 @@ fn look_at_clips(ui: &AppWindow, vpath: String, info: Meta) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         // A panic over a damaged file must not leave it opening for ever.
-        let facts = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| clip_facts(&game_dir, keys, &vpath)))
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("the file could not be read")));
+        let first = |facts| {
+            let (game_dir, vpath, info) = (game_dir.clone(), vpath.clone(), info.clone());
+            let _ = weak.upgrade_in_event_loop(move |ui| clips_looked_at(&ui, &game_dir, &vpath, info, Ok(facts)));
+        };
+        let facts =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| clip_facts(&game_dir, keys, &vpath, first)))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("the file could not be read")));
         let _ = weak.upgrade_in_event_loop(move |ui| clips_looked_at(&ui, &game_dir, &vpath, info, facts));
     });
 }
@@ -843,6 +939,8 @@ fn clips_looked_at(ui: &AppWindow, game_dir: &Path, vpath: &str, info: Meta, fac
     let Some(_opening) = opening else { return };
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
     match facts {
+        Ok(ClipFacts { playable: false, .. }) => show_error(ui, format!("Cannot play {name}: {NO_ANIMATIONS}")),
+        Ok(ClipFacts { scene: true, .. }) => crate::scene::open_rdr2(ui, vpath.to_owned()),
         Ok(ClipFacts { models, .. }) => match models.into_iter().next() {
             Some(model) => open_model_with_animation(ui, model, vpath.to_owned()),
             None => show_error(
@@ -856,9 +954,19 @@ fn clips_looked_at(ui: &AppWindow, game_dir: &Path, vpath: &str, info: Meta, fac
 
 /// The info panel and the list of models of the selected clip dictionary.
 fn show_clip_facts(ui: &AppWindow, mut info: Meta, facts: &anyhow::Result<ClipFacts>) {
-    ui.set_suggest_pending(false);
-    with_app(|a| a.suggest_pending = false);
+    let more = facts.as_ref().is_ok_and(|f| f.more);
+    ui.set_suggest_pending(more);
+    with_app(|a| {
+        a.suggest_pending = more;
+        a.suggest_scene = facts.as_ref().is_ok_and(|f| f.scene);
+    });
     let models = match facts {
+        Ok(facts) if !facts.playable => {
+            info.extend(facts.info.iter().cloned());
+            set_meta(ui, &info);
+            ui.set_suggest_title(told(NO_ANIMATIONS).into());
+            return;
+        }
         Ok(facts) => {
             info.extend(facts.info.iter().cloned());
             facts.models.clone()
@@ -879,8 +987,12 @@ fn show_clip_facts(ui: &AppWindow, mut info: Meta, facts: &anyhow::Result<ClipFa
         })
         .collect();
     ui.set_suggest_title(
-        told(if rows.is_empty() {
+        told(if rows.is_empty() && more {
+            "Looking for fitting models…".to_owned()
+        } else if rows.is_empty() {
             "No fitting models found (the search index may still be building).".to_owned()
+        } else if more {
+            format!("{} models the clips are named after — looking for more…", rows.len())
         } else {
             format!("{} fitting models, best first — click one to play the animation", rows.len())
         })

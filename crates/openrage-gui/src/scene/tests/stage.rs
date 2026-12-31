@@ -13,7 +13,10 @@ fn actors_at(positions: &[[f32; 3]]) -> (ClipDictionary, Vec<SceneActor>) {
 #[test]
 fn the_free_camera_looks_at_the_box_around_the_actors() {
     let (dict, actors) = actors_at(&[[10.0, 20.0, 0.0], [-4.0, 6.0, 2.0]]);
-    assert_eq!(stage_bounds(&dict, &actors), ([-5.0, 5.0, -1.0], [11.0, 21.0, 3.0]));
+    assert_eq!(
+        stage_bounds(&dict, &actors.iter().map(|a| a.clip).collect::<Vec<_>>()),
+        ([-5.0, 5.0, -1.0], [11.0, 21.0, 3.0])
+    );
 }
 
 #[test]
@@ -29,7 +32,10 @@ fn an_actor_whose_clip_has_no_tracks_is_not_on_stage() {
         (0..2).map(|i| scene_actor_of(&dict, Kind::Prop, model("p", false, 0.0), i)).collect();
     assert!(on_stage(&dict, &dict.clips[0], 0.0));
     assert!(!on_stage(&dict, &dict.clips[1], 0.0));
-    assert_eq!(stage_bounds(&dict, &actors), ([99.0, -1.0, -1.0], [101.0, 1.0, 1.0]));
+    assert_eq!(
+        stage_bounds(&dict, &actors.iter().map(|a| a.clip).collect::<Vec<_>>()),
+        ([99.0, -1.0, -1.0], [101.0, 1.0, 1.0])
+    );
 }
 
 #[test]

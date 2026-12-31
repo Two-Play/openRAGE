@@ -72,7 +72,7 @@ pub(super) fn dictionary(animations: Vec<Animation>) -> ClipDictionary {
 }
 
 pub(super) fn scene_actor_of(dict: &ClipDictionary, kind: Kind, preview: ModelPreview, clip: usize) -> SceneActor {
-    let extras = ActorExtras { costumes: Vec::new(), worn: Vec::new(), paint: None };
+    let extras = ActorExtras { costumes: Vec::new(), worn: Vec::new(), paint: None, face: None };
     scene_actor(&actor(kind, "actor"), dict, preview, clip, extras)
 }
 

@@ -5,7 +5,7 @@ use super::super::*;
 use super::support::*;
 
 fn paint_free() -> ActorExtras {
-    ActorExtras { costumes: Vec::new(), worn: Vec::new(), paint: None }
+    ActorExtras { costumes: Vec::new(), worn: Vec::new(), paint: None, face: None }
 }
 
 fn dict() -> ClipDictionary {

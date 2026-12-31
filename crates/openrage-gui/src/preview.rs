@@ -333,6 +333,7 @@ pub(crate) fn reset_preview(ui: &AppWindow) {
         a.suggest_ycd.clear();
         a.suggest_awc.clear();
         a.suggest_pending = false;
+        a.suggest_scene = false;
     });
 }
 

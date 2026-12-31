@@ -18,7 +18,8 @@ fn turning_at_the_spot() -> Animation {
 }
 
 fn wearing_a_hat(dict: &ClipDictionary) -> SceneActor {
-    let extras = ActorExtras { costumes: Vec::new(), worn: vec![(model("hat", false, 0.0), "head")], paint: None };
+    let extras =
+        ActorExtras { costumes: Vec::new(), worn: vec![(model("hat", false, 0.0), "head")], paint: None, face: None };
     scene_actor(&actor(Kind::Ped, "p"), dict, model("p", true, 0.0), 0, extras)
 }
 

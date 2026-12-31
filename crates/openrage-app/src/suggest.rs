@@ -10,6 +10,7 @@
 //! vehicles, while cutscene clips are named after the model they move
 //! (`coquette4-0`, `a_f_y_carclub_01^1_dual-0`).
 
+use crate::cutscene::{rdr2_clip, rdr2_sections};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -218,7 +219,7 @@ pub fn classify(tags: &HashSet<u16>) -> Option<Kind> {
 
 fn stem(ycd: &str) -> String {
     let name = ycd.rsplit('/').next().unwrap_or(ycd).to_ascii_lowercase();
-    name.strip_suffix(".ycd").unwrap_or(&name).to_owned()
+    [".ycd", ".yad"].iter().find_map(|e| name.strip_suffix(e)).unwrap_or(&name).to_owned()
 }
 
 /// Words of dictionary names that never name a model.
@@ -328,12 +329,30 @@ pub struct Profile {
     pub rdr2_peds: bool,
     /// For RDR2's people and animals: every bone the dictionary moves.
     all_bones: HashSet<u16>,
+    /// The bones each model of a cutscene of RDR2 has moved by its own clips, people and animals first.
+    actors: Vec<(String, HashSet<u16>)>,
 }
 
 impl Profile {
     pub fn new(ycd: &str, dict: &ClipDictionary) -> Self {
         let clips: Vec<&str> = dict.clips.iter().map(|c| c.name.as_str()).collect();
-        Self::from_tags(ycd, dict.animations.iter().map(animation_tags).collect(), &clips)
+        let mut profile = Self::from_tags(ycd, dict.animations.iter().map(animation_tags).collect(), &clips);
+        let mut actors: Vec<(String, HashSet<u16>)> = Vec::new();
+        let sections = rdr2_sections(clips.iter().copied());
+        for clip in &dict.clips {
+            let Some(model) = rdr2_clip(&clip.name, &sections).map(|c| c.model().to_owned()) else { continue };
+            let tags = clip.parts.iter().filter_map(|p| dict.animations.get(p.animation)).flat_map(animation_tags);
+            match actors.iter_mut().find(|(name, _)| *name == model) {
+                Some((_, bones)) => bones.extend(tags),
+                None => actors.push((model, tags.collect())),
+            }
+        }
+        actors.retain(|(_, bones)| !bones.is_empty());
+        actors.sort_by_key(|(_, bones)| !is_rdr2_body(bones));
+        let others = profile.hints.into_iter().filter(|h| !actors.iter().any(|(name, _)| name == h));
+        profile.hints = actors.iter().map(|(name, _)| name.clone()).chain(others).collect();
+        profile.actors = actors;
+        profile
     }
 
     /// From the bone tags of each animation and the clip names.
@@ -358,15 +377,18 @@ impl Profile {
         let animal = name.split("creatures@").nth(1).map(|rest| rest.split('@').next().unwrap_or(rest).to_owned());
         let female = name.contains("_f@") || name.contains("female") || name.starts_with("move_f");
         let mut hints: Vec<String> = Vec::new();
-        for h in clips.iter().filter_map(|c| clip_model(c).or_else(|| prop_clip(c))).chain(name_hints(ycd)) {
+        let sections = rdr2_sections(clips.iter().copied());
+        let in_scene = |c: &&str| rdr2_clip(c, &sections).map(|c| c.model().to_owned());
+        let model = |c: &&str| in_scene(c).or_else(|| clip_model(c)).or_else(|| prop_clip(c));
+        for h in clips.iter().filter_map(model).chain(name_hints(ycd)) {
             if !hints.contains(&h) {
                 hints.push(h);
             }
         }
-        let rdr2_peds = animations.iter().any(|(t, _)| t.iter().filter(|t| rdr2_core().contains(t)).count() >= 3);
+        let rdr2_peds = animations.iter().any(|(t, _)| is_rdr2_body(t));
         let all_bones =
             if rdr2_peds { animations.iter().flat_map(|(t, _)| t.iter().copied()).collect() } else { HashSet::new() };
-        Profile { animations, kinds, animal, female, hints, rdr2_peds, all_bones }
+        Profile { animations, kinds, animal, female, hints, rdr2_peds, all_bones, actors: Vec::new() }
     }
 
     pub fn describe(&self) -> String {
@@ -394,6 +416,13 @@ impl Profile {
         }
     }
 
+    /// [`Self::fit`] of the model called `stem`: for one that has clips of its own in a cutscene those count.
+    fn fit_of(&self, stem: &str, skeleton: &HashSet<u16>) -> (usize, usize, Option<Kind>) {
+        let Some((_, bones)) = self.actors.iter().find(|(name, _)| name == stem) else { return self.fit(skeleton) };
+        let hits = bones.intersection(skeleton).count();
+        (hits * 1000 / bones.len(), hits, Some(if is_rdr2_body(bones) { Kind::Ped } else { Kind::Prop }))
+    }
+
     /// How well a skeleton fits: per mille of the best-fitting animation's
     /// bones it has, the number of those bones, and what that animation is for.
     ///
@@ -415,6 +444,30 @@ impl Profile {
             .max()
             .unwrap_or((0, 0, None))
     }
+}
+
+/// Whether an animation moves a body of RDR2's people or animals.
+pub(crate) fn moves_rdr2_body(animation: &Animation) -> bool {
+    is_rdr2_body(&animation_tags(animation))
+}
+
+/// Whether these are the main bones of RDR2's people and animals.
+fn is_rdr2_body(tags: &HashSet<u16>) -> bool {
+    tags.iter().filter(|t| rdr2_core().contains(t)).count() >= 3
+}
+
+/// The per mille of an animation's bones a model must have to be believed that the animation is named after it.
+const NAMED_FIT: usize = 250;
+
+/// Of `candidates` those the clips or the dictionary are named after and whose skeleton fits, best first: they lead
+/// [`rank`] whatever else there is, so they can be shown before the others are known.
+pub fn named(profile: &Profile, mut candidates: Vec<Candidate>) -> Vec<String> {
+    candidates.retain(|c| {
+        let stem = model_stem(&c.vpath);
+        let fit = c.tags.as_ref().map_or(0, |tags| profile.fit_of(&stem, tags).0);
+        fit >= NAMED_FIT && profile.hints.contains(&stem)
+    });
+    rank(profile, candidates)
 }
 
 /// A model that might fit, with its skeleton's bone tags if known.
@@ -446,8 +499,8 @@ pub fn rank(profile: &Profile, candidates: Vec<Candidate>) -> Vec<String> {
     let scored: Vec<Scored> = candidates
         .into_iter()
         .map(|c| {
-            let fit = c.tags.as_ref().map_or((0, 0, None), |s| profile.fit(s));
             let stem = model_stem(&c.vpath);
+            let fit = c.tags.as_ref().map_or((0, 0, None), |s| profile.fit_of(&stem, s));
             let hint = profile.hints.iter().position(|h| *h == stem);
             Scored { fit, hint, update: c.vpath.starts_with("update"), vpath: c.vpath }
         })
@@ -477,7 +530,7 @@ pub fn rank(profile: &Profile, candidates: Vec<Candidate>) -> Vec<String> {
         scored.retain(|s| s.fit.0 > 0);
     }
     let key = |s: &Scored| {
-        let named = s.hint.filter(|_| s.fit.0 >= 250 || !any_fit);
+        let named = s.hint.filter(|_| s.fit.0 >= NAMED_FIT || !any_fit);
         let kind = s.fit.2.and_then(|k| profile.kinds.iter().position(|p| *p == k)).unwrap_or(usize::MAX);
         // Close fits count as equal.
         (
@@ -509,6 +562,8 @@ pub fn clip_tags(dict: &ClipDictionary) -> Vec<(String, HashSet<u16>)> {
 /// animated, then a clip named after the model, then the first.
 pub fn best_clip(clips: &[(String, HashSet<u16>)], skeleton: &HashSet<u16>, model: &str) -> usize {
     let model = model_stem(model);
+    let sections = rdr2_sections(clips.iter().map(|(name, _)| name.as_str()));
+    let in_scene = |clip: &str| rdr2_clip(clip, &sections).is_some_and(|c| !c.face && c.model() == model);
     clips
         .iter()
         .enumerate()
@@ -520,7 +575,7 @@ pub fn best_clip(clips: &[(String, HashSet<u16>)], skeleton: &HashSet<u16>, mode
                 let n = name.split('^').next().unwrap_or(name);
                 n.strip_suffix("_dual").unwrap_or(n).to_ascii_lowercase()
             };
-            let named = clip_model(name).unwrap_or_else(joined) == model;
+            let named = clip_model(name).unwrap_or_else(joined) == model || in_scene(name);
             // The model's own clip wins as long as it moves some of its bones.
             (named && hits > 0, hits, std::cmp::Reverse(*i))
         })
@@ -769,5 +824,18 @@ mod tests {
         assert_eq!(best_clip(&d, &roof(), "x64e.rpf/vehicles.rpf/zion2.yft"), 1);
         assert_eq!(best_clip(&d, &roof(), "cogcabrio.yft"), 2);
         assert_eq!(best_clip(&d, &ped_skeleton(), "a_m_y_hipster_01.ydd"), 0);
+    }
+
+    #[test]
+    fn the_body_of_an_rdr2_cutscene_is_chosen_for_its_model() {
+        let clip = |name: &str, tags| (name.to_owned(), tags);
+        let clips = [
+            clip("cs_hoseamatthews_dual_brt1_int_p1_t08_shot_1", sitting()),
+            clip("exportcamera_brt1_int_p1_t08_shot_1", HashSet::new()),
+            clip("player_zero_face_brt1_int_p1_t08_shot_1", sitting()),
+            clip("player_zero_dual_brt1_int_p1_t08_shot_1", sitting()),
+        ];
+        assert_eq!(best_clip(&clips, &ped_skeleton(), "metapeds.rpf/player_zero.ymt"), 3);
+        assert_eq!(best_clip(&clips, &ped_skeleton(), "metapeds.rpf/cs_dutch.ymt"), 0);
     }
 }

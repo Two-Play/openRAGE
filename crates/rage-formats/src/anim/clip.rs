@@ -16,6 +16,8 @@
 //!
 //! GTA VI's dictionaries (`.#cd`) are read by [`crate::clip6`].
 
+use std::collections::HashMap;
+
 use rage_resource::{Resource, ResourceError};
 
 mod packed;
@@ -916,7 +918,7 @@ fn read_part_list(res: &Resource, clip: u64, anim_ptrs: &[u64]) -> Result<Vec<Cl
 
 /// Walks a hash map (bucket pointers, entries chained at +0x10) and calls `f`
 /// with the object pointer (+0x08) of every entry (also a null one).
-fn for_each_map_object(
+fn for_each_map_entry(
     res: &Resource,
     buckets: u64,
     count: u64,
@@ -926,7 +928,7 @@ fn for_each_map_object(
         let mut entry = res.u64(buckets + b * 8)?;
         let mut guard = 0;
         while entry != 0 && guard < 100_000 {
-            f(res.u64(entry + 0x08)?)?;
+            f(entry)?;
             entry = res.u64(entry + 0x10)?;
             guard += 1;
         }
@@ -934,13 +936,29 @@ fn for_each_map_object(
     Ok(())
 }
 
+/// The object pointer (+0x08) of every entry of a hash map, null ones too.
+fn for_each_map_object(
+    res: &Resource,
+    buckets: u64,
+    count: u64,
+    mut f: impl FnMut(u64) -> Result<(), ResourceError>,
+) -> Result<(), ResourceError> {
+    for_each_map_entry(res, buckets, count, |entry| f(res.u64(entry + 0x08)?))
+}
+
 /// Walks a hash map (bucket pointers, entries chained at +0x10) and returns
 /// the object pointer (+0x08) of every entry.
 pub(crate) fn map_objects(res: &Resource, buckets: u64, count: u64) -> Result<Vec<u64>, ResourceError> {
+    Ok(map_entries(res, buckets, count)?.into_iter().map(|(_, object)| object).collect())
+}
+
+/// [`map_objects`], each with the hash it is found by (+0x00).
+fn map_entries(res: &Resource, buckets: u64, count: u64) -> Result<Vec<(u32, u64)>, ResourceError> {
     let mut out = Vec::new();
-    for_each_map_object(res, buckets, count, |object| {
+    for_each_map_entry(res, buckets, count, |entry| {
+        let object = res.u64(entry + 0x08)?;
         if object != 0 {
-            out.push(object);
+            out.push((res.u32(entry)?, object));
         }
         Ok(())
     })?;
@@ -950,11 +968,58 @@ pub(crate) fn map_objects(res: &Resource, buckets: u64, count: u64) -> Result<Ve
 /// Parses a Red Dead Redemption 2 `.ycd` (version 58): a clip dictionary
 /// with its animation dictionaries embedded. Clips refer to animations by
 /// pointer; each clip has a list of animation parts (pointer, start, end, rate).
+/// Those of a cutscene lie in other files: [`parse_ycd_rdr2_with`].
 pub fn parse_ycd_rdr2(res: &Resource) -> Result<ClipDictionary, ResourceError> {
-    let (animations, anim_ptrs) = read_animations_rdr2(res)?;
+    parse_ycd_rdr2_with(res, &[])
+}
+
+/// The name hashes of the animation dictionaries of other files (`.yad`) the clips of a Red Dead Redemption 2 `.ycd`
+/// play animations of: cutscenes keep theirs apart. They are called `<its name>-<number>`.
+pub fn outside_dictionaries_rdr2(res: &Resource) -> Result<Vec<u32>, ResourceError> {
+    let mut out = Vec::new();
+    if res.version != RDR2_VERSION {
+        return Ok(out);
+    }
+    let dicts = res.u64(Resource::ROOT + 0x70)?;
+    for d in 0..u64::from(res.u16(Resource::ROOT + 0x78)?) {
+        if res.u64(dicts + d * 16)? == 0 {
+            out.push(res.u32(dicts + d * 16 + 8)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The animations clips refer to: those of their own file by pointer, those of others by the hash of their name.
+#[derive(Default)]
+struct Known {
+    pointers: Vec<u64>,
+    /// The place among the animations.
+    by_hash: HashMap<u32, usize>,
+}
+
+impl Known {
+    fn index(&self, pointer: u64, hash: u32) -> Option<usize> {
+        if pointer == 0 { self.by_hash.get(&hash).copied() } else { anim_index(&self.pointers, pointer) }
+    }
+}
+
+/// [`parse_ycd_rdr2`] with the animation dictionaries of other files ([`outside_dictionaries_rdr2`]) that were found.
+/// A clip has no part for an animation of one that is missing.
+pub fn parse_ycd_rdr2_with(res: &Resource, outside: &[Resource]) -> Result<ClipDictionary, ResourceError> {
+    let (mut animations, pointers) = read_animations_rdr2(res)?;
+    let mut known = Known { pointers, by_hash: HashMap::new() };
+    for other in outside {
+        let root = Resource::ROOT;
+        for (hash, at) in map_entries(other, other.u64(root + 0x48)?, u64::from(other.u16(root + 0x50)?))? {
+            if let std::collections::hash_map::Entry::Vacant(e) = known.by_hash.entry(hash) {
+                e.insert(animations.len());
+                animations.push(read_animation_rdr2(other, at)?);
+            }
+        }
+    }
     let mut clips = Vec::new();
     for clip in map_objects(res, res.u64(Resource::ROOT + 0x48)?, res.u16(Resource::ROOT + 0x50)? as u64)? {
-        clips.push(read_clip_rdr2(res, clip, &anim_ptrs)?);
+        clips.push(read_clip_rdr2(res, clip, &known)?);
     }
     clips.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(ClipDictionary { clips, animations })
@@ -1009,14 +1074,14 @@ fn read_dict_animations(
     Ok(())
 }
 
-fn read_clip_rdr2(res: &Resource, clip: u64, anim_ptrs: &[u64]) -> Result<Clip, ResourceError> {
+fn read_clip_rdr2(res: &Resource, clip: u64, known: &Known) -> Result<Clip, ResourceError> {
     let name_ptr = res.u64(clip + 0x28)?;
     let name = clip_name(res, name_ptr);
     let parts = if res.u32(clip + 0x20)? == RDR2_CLIP_SINGLE {
         // One animation (props, destruction): the layer is in the clip.
-        rdr2_layer(res, anim_ptrs, clip + 0x68)?.into_iter().collect()
+        rdr2_layer(res, known, clip + 0x68)?.into_iter().collect()
     } else {
-        rdr2_part_list(res, anim_ptrs, clip)?
+        rdr2_part_list(res, known, clip)?
     };
     let sequential = parts.len() > 1;
     Ok(Clip { name, parts, sequential })
@@ -1024,7 +1089,7 @@ fn read_clip_rdr2(res: &Resource, clip: u64, anim_ptrs: &[u64]) -> Result<Clip, 
 
 /// Parts (played one after another): each a list of animation layers and a
 /// duration. The first layer is the part's animation.
-fn rdr2_part_list(res: &Resource, anim_ptrs: &[u64], clip: u64) -> Result<Vec<ClipPart>, ResourceError> {
+fn rdr2_part_list(res: &Resource, known: &Known, clip: u64) -> Result<Vec<ClipPart>, ResourceError> {
     let mut parts = Vec::new();
     let list = res.u64(clip + 0x68)?;
     let n = res.u16(clip + 0x70)? as u64;
@@ -1032,15 +1097,15 @@ fn rdr2_part_list(res: &Resource, anim_ptrs: &[u64], clip: u64) -> Result<Vec<Cl
         let part = list + i * RDR2_CLIP_PART;
         let (layers, layer_count) = (res.u64(part)?, res.u16(part + 8)?);
         if layers != 0 && layer_count != 0 {
-            parts.extend(rdr2_layer(res, anim_ptrs, layers)?);
+            parts.extend(rdr2_layer(res, known, layers)?);
         }
     }
     Ok(parts)
 }
 
-/// A layer: animation pointer, then start, end and rate at 0x28.
-fn rdr2_layer(res: &Resource, anim_ptrs: &[u64], at: u64) -> Result<Option<ClipPart>, ResourceError> {
-    Ok(anim_index(anim_ptrs, res.u64(at)?).map(|animation| ClipPart {
+/// A layer: animation pointer (null for one of another file), the hash of its name, then start, end and rate at 0x28.
+fn rdr2_layer(res: &Resource, known: &Known, at: u64) -> Result<Option<ClipPart>, ResourceError> {
+    Ok(known.index(res.u64(at)?, res.u32(at + 8)?).map(|animation| ClipPart {
         animation,
         start: f32::from_bits(res.u32(at + 0x28).unwrap_or(0)),
         end: f32::from_bits(res.u32(at + 0x2C).unwrap_or(0)),
@@ -1195,6 +1260,33 @@ mod tests {
             assert_eq!(clip.name, "p_door01x");
             assert_eq!(clip.parts.len(), 1, "kind {kind}");
             assert_eq!((clip.parts[0].animation, clip.parts[0].end, clip.parts[0].rate), (0, 1.0, 1.0));
+        }
+    }
+
+    #[test]
+    fn rdr2_clips_of_a_cutscene_play_animations_of_another_file() {
+        const HASH: u32 = 0xE409_BB45;
+        for kind in [RDR2_CLIP_SINGLE, 2] {
+            let mut res = rdr2_ycd(kind);
+            assert_eq!(outside_dictionaries_rdr2(&res).unwrap(), [0u32; 0]);
+            // The same clip with neither the dictionary nor its animation in the file, but their hashes.
+            let mut put = |at: usize, v: u64| res.system[at..at + 8].copy_from_slice(&v.to_le_bytes());
+            put(0x110, 0);
+            put(0x118, 0x88E1_729E);
+            let layer = if kind == RDR2_CLIP_SINGLE { 0x268 } else { 0x2E0 };
+            put(layer, 0);
+            put(layer + 8, HASH.into());
+            assert_eq!(outside_dictionaries_rdr2(&res).unwrap(), [0x88E1_729E]);
+            let alone = parse_ycd(&res).unwrap();
+            assert!(alone.animations.is_empty() && alone.clips[0].parts.is_empty());
+            // The other file: the animation dictionary at its root.
+            let mut other = rdr2_ycd(kind);
+            other.system.copy_within(0x140 + 0x48..0x140 + 0x52, 0x48);
+            other.system[0x1D0..0x1D4].copy_from_slice(&HASH.to_le_bytes());
+            other.version = RDR2_ANIMATIONS;
+            let dict = parse_ycd_rdr2_with(&res, &[other]).unwrap();
+            assert_eq!((dict.animations.len(), dict.clips[0].parts.len()), (1, 1), "kind {kind}");
+            assert_eq!(dict.clips[0].duration(), 1.0);
         }
     }
 

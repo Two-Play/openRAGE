@@ -130,7 +130,7 @@ fn opening_walk() -> (AppWindow, Scratch) {
 }
 
 fn no_models() -> anyhow::Result<ClipFacts> {
-    Ok(ClipFacts { info: vec![kv("Clips", 1)], models: Vec::new() })
+    Ok(ClipFacts { info: vec![kv("Clips", 1)], models: Vec::new(), playable: true, more: false, scene: false })
 }
 
 #[test]
@@ -174,11 +174,65 @@ fn a_selected_animation_shows_its_facts_once_they_are_found() {
     let ui = headless();
     show_clip_dictionary(&ui, "a.rpf/walk.ycd".into(), vec![kv("Type", "Clips")]);
     assert!(ui.get_suggest_pending() && ui.get_opening_file().is_empty());
-    let facts = Ok(ClipFacts { info: vec![kv("Clips", 3)], models: vec!["x.rpf/cs_dave.ydd".into()] });
+    let facts = Ok(ClipFacts {
+        info: vec![kv("Clips", 3)],
+        models: vec!["x.rpf/cs_dave.ydd".into()],
+        playable: true,
+        more: false,
+        scene: false,
+    });
     clips_looked_at(&ui, s.path(), "a.rpf/walk.ycd", vec![kv("Type", "Clips")], facts);
     assert!(!ui.get_suggest_pending());
     assert_eq!(ui.get_info_rows().row_count(), 2);
     assert_eq!(ui.get_suggestions().row_data(0).unwrap().name, "cs_dave.ydd");
+}
+
+#[test]
+fn the_models_a_cutscene_names_are_shown_while_others_are_looked_for() {
+    let s = Scratch::new("clips");
+    install_app(Some(s.path()));
+    let ui = headless();
+    show_clip_dictionary(&ui, "a.rpf/scene.ycd".into(), vec![kv("Type", "Clips")]);
+    let facts = |models: &[&str], more| {
+        let models = models.iter().map(|m| (*m).to_owned()).collect();
+        Ok(ClipFacts { info: vec![kv("Clips", 3)], models, playable: true, more, scene: false })
+    };
+    let looked_at = |f| clips_looked_at(&ui, s.path(), "a.rpf/scene.ycd", vec![kv("Type", "Clips")], f);
+    looked_at(facts(&["x.rpf/cs_dave.ydd"], true));
+    assert!(ui.get_suggest_pending() && ui.get_suggest_title().ends_with("looking for more…"));
+    assert_eq!(ui.get_suggestions().row_count(), 1);
+    looked_at(facts(&["x.rpf/cs_dave.ydd", "x.rpf/a_m_y_one.ydd"], false));
+    assert!(!ui.get_suggest_pending());
+    assert_eq!((ui.get_suggestions().row_count(), ui.get_info_rows().row_count()), (2, 2));
+}
+
+#[test]
+fn a_double_clicked_cutscene_of_rdr2_opens_as_a_scene_before_its_models_are_known() {
+    let (ui, s) = opening_walk();
+    let facts = Ok(ClipFacts { info: Meta::new(), models: Vec::new(), playable: true, more: true, scene: true });
+    clips_looked_at(&ui, s.path(), "a.rpf/walk.ycd", Meta::new(), facts);
+    assert!(with_app(|a| a.clip_opening.is_none()));
+    assert_eq!(crate::scene::newest().map(|w| w.get_path().to_string()).as_deref(), Some("a.rpf/walk.ycd"));
+}
+
+#[test]
+fn the_models_of_a_cutscene_of_rdr2_are_those_called_so() {
+    let found = |paths: &[&str]| best_rdr2_model("cs_dave", paths.iter().map(|p| (*p).to_owned()).collect());
+    let peds = ["packs_0.rpf/metapeds.rpf/cs_dave.ymt", "update_4.rpf/metapeds.rpf/cs_dave.ymt"];
+    assert_eq!(found(&[&peds[..], &["a.rpf/cs_dave.ydr"]].concat()).as_deref(), Some(peds[1]));
+    let files = ["a.rpf/cs_dave.ydr", "a.rpf/cs_dave.yft", "a.rpf/cs_dave_2.yft", "tune.rpf/cs_dave.ymt"];
+    assert_eq!(found(&files).as_deref(), Some("a.rpf/cs_dave.yft"));
+    assert_eq!(found(&["tune.rpf/cs_dave.ymt"]), None);
+}
+
+#[test]
+fn a_scene_whose_animations_are_missing_says_so_and_does_not_open() {
+    let (ui, s) = opening_walk();
+    let facts = Ok(ClipFacts { info: Meta::new(), models: Vec::new(), playable: false, more: false, scene: false });
+    clips_looked_at(&ui, s.path(), "a.rpf/walk.ycd", Meta::new(), facts);
+    assert!(with_app(|a| a.clip_opening.is_none()));
+    let said = "Cannot play walk.ycd: The animations of these clips are in other files, which were not found.";
+    assert_eq!(ui.get_status(), said);
 }
 
 /// A window with two models, the first one double-clicked while its preview loads.
