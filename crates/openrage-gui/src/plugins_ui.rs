@@ -27,7 +27,7 @@ thread_local! {
 
 /// Checks a plugin package (in the background) and shows the install dialog.
 pub(crate) fn offer_plugin_package(ui: &AppWindow, path: PathBuf) {
-    ui.set_status(format!("Checking {}…", path.display()).into());
+    ui.set_status(told(format!("Checking {}…", path.display())).into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let offer = plugins::open_package(&path);
@@ -152,16 +152,16 @@ fn read_rpf9_for_preview(rpf: &rage_rpf::Rpf9, i: usize) -> Option<Vec<u8>> {
 pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpath: String) {
     if action.modify && !ui.get_edit_mode() {
         ui.set_status(
-            format!(
+            told(format!(
                 "{} changes game files: unlock editing first (Read-only button in the toolbar).",
                 action.title.trim_end_matches('…')
-            )
+            ))
             .into(),
         );
         return;
     }
     if PENDING.with(|p| p.borrow().is_some()) {
-        ui.set_status("Apply or cancel the waiting plugin changes first.".into());
+        ui.set_status(told("Apply or cancel the waiting plugin changes first.").into());
         return;
     }
     if with_app(|a| a.busy) {
@@ -194,8 +194,8 @@ fn start_plugin_run(
         let result = plugins::run(&action, &game, &vpath, &picked, &mut |done, total, path| {
             if last.elapsed() > Duration::from_millis(100) {
                 last = Instant::now();
-                let msg = format!("{title}: {done} of {total} — {path}");
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let msg = format!("{title}: {done}/{total} — {path}");
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
             }
             !cancel.load(Ordering::Relaxed)
         });
@@ -233,7 +233,7 @@ fn pick_plugin_files(
             Ok(data) => picked.push(openrage_app::plugins::Picked { name, data }),
             Err(e) => {
                 let msg = format!("Cannot read {}: {e}", path.display());
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
                 return None;
             }
         }
@@ -300,7 +300,7 @@ fn offer_plugin_writes(ui: &AppWindow, pending: PendingWrites) {
         None
     };
     if let Some(refusal) = refusal {
-        ui.set_status(status_of(&[&pending.saved, &refusal, &pending.failures]).into());
+        ui.set_status(told(status_of(&[&pending.saved, &refusal, &pending.failures])).into());
         return;
     }
     let files: Vec<InfoRow> = pending
@@ -325,7 +325,7 @@ fn close_plugin_writes(ui: &AppWindow) -> Option<PendingWrites> {
 /// Cancel in the confirmation dialog: the changes are dropped.
 pub(crate) fn cancel_plugin_writes(ui: &AppWindow) {
     if let Some(p) = close_plugin_writes(ui) {
-        ui.set_status(status_of(&[&p.saved, "Nothing was changed.", &p.failures]).into());
+        ui.set_status(told(status_of(&[&p.saved, "Nothing was changed.", &p.failures])).into());
     }
 }
 
@@ -346,7 +346,7 @@ fn take_confirmed_writes(ui: &AppWindow) -> Option<PendingWrites> {
     }
     // A package install counts even if another task's end cleared the busy state.
     if with_app(|a| a.busy) || oiv_install_ui::installing() {
-        ui.set_status("Wait for the running task to finish, then apply the changes.".into());
+        ui.set_status(told("Wait for the running task to finish, then apply the changes.").into());
         return None;
     }
     close_plugin_writes(ui)

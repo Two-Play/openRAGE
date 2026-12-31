@@ -175,8 +175,10 @@ pub(crate) fn replace_with(ui: &AppWindow, item: &Item, source: PathBuf) {
         return;
     }
     if audio_replace_ui::replaces_sounds(&item.name, &source) {
-        let reason = "audio can only be converted into an .awc inside an archive";
-        return show_error(ui, format!("{} was not replaced: {reason}.", item.name));
+        return show_error(
+            ui,
+            format!("{} was not replaced: audio can only be converted into an .awc inside an archive.", item.name),
+        );
     }
     let (overlay, gta6) = (overlay_name(), is_gta6());
     let job = with_app(|a| a.listing.as_ref().and_then(|l| replace_job(l, item, source, overlay, gta6)));

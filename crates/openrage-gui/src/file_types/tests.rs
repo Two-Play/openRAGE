@@ -50,7 +50,11 @@ fn every_text_can_be_translated() {
     let listed: HashSet<String> = ui.global::<FileTexts>().get_all().iter().map(|t| t.en.to_string()).collect();
     let asked = asked_for();
     assert!(asked.iter().any(|t| t == "Import into {}"), "the search finds the texts");
-    let wanted = table_texts().into_iter().chain(crate::told::sentences()).map(str::to_owned).chain(asked);
+    use openrage_app::xmltree::explain::LinkKind::*;
+    let links =
+        [Model, TextureDictionary, ClipDictionary, DrawableDictionary, PhysicsDictionary, Map, Archetypes, Audio];
+    let ours = table_texts().into_iter().chain(crate::told::sentences()).chain(links.map(|l| l.label()));
+    let wanted = ours.map(str::to_owned).chain(asked);
     let missing: HashSet<String> = wanted.filter(|t| !listed.contains(t)).collect();
     assert!(missing.is_empty(), "not in file_texts.slint: {missing:#?}");
 }

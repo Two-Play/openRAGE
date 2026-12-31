@@ -23,7 +23,7 @@ fn describe(list: Option<&Path>, added: Option<usize>) -> String {
 pub(crate) fn show(ui: &AppWindow, added: Option<usize>) {
     let list = with_app(|a| names::list_path(&a.cfg));
     ui.set_gta6_names_set(with_app(|a| a.cfg.gta6_names.is_some()));
-    ui.set_gta6_names_text(describe(list.as_deref(), added).into());
+    ui.set_gta6_names_text(told(describe(list.as_deref(), added)).into());
 }
 
 fn choose(ui: &AppWindow) {
@@ -57,8 +57,8 @@ fn progress_text(done: u64, total: Option<u64>) -> String {
 fn download(ui: &AppWindow) {
     ui.set_gta6_names_busy(true);
     let start = progress_text(0, None);
-    ui.set_gta6_names_text(start.clone().into());
-    ui.set_status(start.into());
+    ui.set_gta6_names_text(told(&start).into());
+    ui.set_status(told(start).into());
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let mut shown = String::new();
@@ -67,8 +67,8 @@ fn download(ui: &AppWindow) {
             if text != shown {
                 shown.clone_from(&text);
                 let _ = w.upgrade_in_event_loop(move |ui| {
-                    ui.set_gta6_names_text(text.clone().into());
-                    ui.set_status(text.into());
+                    ui.set_gta6_names_text(told(&text).into());
+                    ui.set_status(told(text).into());
                 });
             }
         };
@@ -85,7 +85,7 @@ fn finish_download(ui: &AppWindow, result: anyhow::Result<(usize, std::path::Pat
             save_settings(ui);
             show(ui, Some(added));
             ui.set_status(
-                format!("GTA VI name list downloaded: {added} names to try. Archives opened from now on use it.")
+                told(format!("GTA VI name list downloaded: {added} names to try. Archives opened from now on use it."))
                     .into(),
             );
         }

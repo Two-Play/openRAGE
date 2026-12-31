@@ -84,7 +84,7 @@ pub(crate) fn search(ui: &AppWindow, text: &str) {
     });
     let Some((rows, title)) = found else { return };
     ui.set_audio_data_rows(ModelRc::new(VecModel::from(rows)));
-    ui.set_audio_data_title(title.into());
+    ui.set_audio_data_title(told(title).into());
     ui.set_audio_data_selected(-1);
     ui.set_audio_data_detail(SharedString::new());
 }

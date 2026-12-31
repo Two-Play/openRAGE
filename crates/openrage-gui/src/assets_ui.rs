@@ -506,7 +506,7 @@ fn show_in_files(ui: &AppWindow) {
 fn open_3d(ui: &AppWindow) {
     let Some(v) = selected_asset().filter(|v| v.model_path.is_some()) else { return };
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
-    ui.set_status(format!("Opening {} …", v.name).into());
+    ui.set_status(told(format!("Opening {} …", v.name)).into());
     let loading = crate::loading::work(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -539,5 +539,5 @@ fn copy(ui: &AppWindow, text: &str) {
         Ok(()) => format!("Copied {text}"),
         Err(e) => format!("Cannot copy to the clipboard: {e}"),
     };
-    ui.set_status(msg.into());
+    ui.set_status(told(msg).into());
 }

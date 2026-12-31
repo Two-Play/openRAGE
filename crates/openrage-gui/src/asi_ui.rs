@@ -36,7 +36,7 @@ pub(crate) fn refresh_asi(ui: &AppWindow) {
     let packages = with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::oiv::export::package_game(&d));
     ui.set_oiv_available(packages.is_some());
     ui.set_mods_packs(is_gta6());
-    ui.set_asi_hint(game.as_deref().and_then(proton_hint).unwrap_or_default().into());
+    ui.set_asi_hint(told(game.as_deref().and_then(proton_hint).unwrap_or_default()).into());
     mod_loader_ui::refresh(ui);
     if let Some(win) = window() {
         if available {
@@ -83,7 +83,7 @@ fn fix_proton(game: &Path, on: bool) -> Result<String, String> {
 fn refused(win: &AsiWindow, main: &slint::Weak<AppWindow>) -> bool {
     let refused = main.upgrade().is_some_and(|ui| mods_ui::refuse_while_writing(&ui));
     if refused {
-        win.set_status(mods_ui::WAIT_FOR_TASK.into());
+        win.set_status(told(mods_ui::WAIT_FOR_TASK).into());
         // A switch that was clicked shows what is on disk again.
         fill(win);
     }
@@ -98,7 +98,7 @@ fn install_file(win: &AsiWindow, main: &slint::Weak<AppWindow>, file: &Path) {
         return;
     }
     win.set_status(
-        match asi::install(&game, file) {
+        told(match asi::install(&game, file) {
             Ok(path) => {
                 // The main window's undo button and History know it now.
                 if let Some(ui) = main.upgrade() {
@@ -107,7 +107,7 @@ fn install_file(win: &AsiWindow, main: &slint::Weak<AppWindow>, file: &Path) {
                 format!("Installed {} (undo removes it)", path.display())
             }
             Err(e) => format!("Cannot install the ASI mod: {e:#}"),
-        }
+        })
         .into(),
     );
     fill(win);
@@ -139,7 +139,7 @@ fn fill(win: &AsiWindow) {
         Ok(s) => s,
         Err(e) => {
             win.set_summary(SharedString::new());
-            win.set_problem(format!("Cannot read the game folder: {e:#}").into());
+            win.set_problem(told(format!("Cannot read the game folder: {e:#}")).into());
             win.set_mods(ModelRc::new(VecModel::from(Vec::<AsiRow>::new())));
             return;
         }
@@ -157,8 +157,8 @@ fn fill(win: &AsiWindow) {
             format!("Proton (app {}): uses its own {}", p.app_id, l.file)
         });
     }
-    win.set_summary(summary.join("\n").into());
-    win.set_problem(s.problems().join("\n").into());
+    win.set_summary(told(summary.join("\n")).into());
+    win.set_problem(told(s.problems().join("\n")).into());
     let proton_ready = s.proton.is_some() && s.loader().is_some();
     win.set_can_fix_proton(proton_ready && !s.loader_runs());
     win.set_proton_set(proton_ready && s.loader_runs());
@@ -196,10 +196,10 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
             return;
         }
         win.set_status(
-            match asi::set_enabled(&game, &name, on) {
+            told(match asi::set_enabled(&game, &name, on) {
                 Ok(()) => format!("{name} {}", if on { "enabled" } else { "disabled (put aside, not deleted)" }),
                 Err(e) => format!("Cannot change {name}: {e:#}"),
-            }
+            })
             .into(),
         );
         fill(&win);
@@ -222,7 +222,7 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
         if refused(&win, &main) {
             return;
         }
-        win.set_status(fix_proton(&game, on).unwrap_or_else(|e| e).into());
+        win.set_status(told(fix_proton(&game, on).unwrap_or_else(|e| e)).into());
         fill(&win);
         // The hint above the main window's file list follows.
         if let Some(ui) = main.upgrade() {
@@ -244,7 +244,7 @@ pub(crate) fn wire_asi(ui: &AppWindow) {
                 return;
             }
             match fix_proton(&game, true) {
-                Ok(done) => ui.set_status(done.into()),
+                Ok(done) => ui.set_status(told(done).into()),
                 Err(e) => show_error(ui, e),
             }
             refresh_asi(ui);

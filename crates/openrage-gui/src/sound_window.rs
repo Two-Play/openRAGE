@@ -204,7 +204,7 @@ fn reloaded(win: &SoundWindow, id: u64, awc: Read) {
     let Some(state) = state_of(id) else { return };
     let (awc, origin) = match awc {
         Ok(read) => read,
-        Err(e) => return win.set_status(failed(format!("Cannot read the container again: {e}")).into()),
+        Err(e) => return win.set_status(told(failed(format!("Cannot read the container again: {e}"))).into()),
     };
     {
         let mut s = state.borrow_mut();
@@ -251,7 +251,7 @@ fn loaded(win: &SoundWindow, id: u64, awc: Read) {
                 }
             }
         }
-        Err(e) => win.set_error(e.into()),
+        Err(e) => win.set_error(told(e).into()),
     }
 }
 
@@ -272,7 +272,7 @@ fn show_tracks(win: &SoundWindow, state: &Shared) {
     let game_dir = game_dir();
     let locked = s.awc.as_ref().and_then(|a| audio_replace_ui::locked(a, game_dir.as_deref()));
     win.set_locked(audio_replace_ui::Locked::code(locked));
-    win.set_summary(summary(&s.tracks).into());
+    win.set_summary(told(summary(&s.tracks)).into());
     win.set_tracks(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -309,7 +309,7 @@ fn play_track(win: &SoundWindow, state: &Shared, index: usize) {
                     state.borrow_mut().pcm = Some(Arc::new(pcm));
                     toggle(&win, &state);
                 }
-                Err(e) => win.set_status(failed(format!("Cannot play track {}: {e}", index + 1)).into()),
+                Err(e) => win.set_status(told(failed(format!("Cannot play track {}: {e}", index + 1))).into()),
             }
         });
     });
@@ -325,7 +325,7 @@ fn toggle(win: &SoundWindow, state: &Shared) {
     }
     let Some(played) = state.borrow_mut().toggle() else { return };
     if let Err(e) = played {
-        win.set_status(failed(format!("Cannot play audio: {e}")).into());
+        win.set_status(told(failed(format!("Cannot play audio: {e}"))).into());
         return;
     }
     let (weak, id) = (win.as_weak(), state.borrow().id);
@@ -429,7 +429,7 @@ fn export_into(
         move || {
             let msg = write_sounds(&awc, picked, &out, &stem);
             let shown = msg.clone();
-            let _ = win.upgrade_in_event_loop(move |win| win.set_status(shown.into()));
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(told(shown).into()));
             msg
         },
     )
@@ -457,11 +457,11 @@ fn edit(ui: &AppWindow, win: &SoundWindow, state: &Shared, action: &str) {
 /// Deletes the sound `id`, once editing is unlocked.
 fn delete(ui: &AppWindow, win: &SoundWindow, opened: &audio_replace_ui::Opened, id: u32) {
     if !ui.get_edit_mode() {
-        win.set_status("Editing is locked: unlock it in the main window, then delete the track.".into());
+        win.set_status(told("Editing is locked: unlock it in the main window, then delete the track.").into());
         ui.set_unlock_visible(true);
         bring_to_front(ui);
     } else if ui.get_busy() {
-        win.set_status("Another change is being written.".into());
+        win.set_status(told("Another change is being written.").into());
     } else {
         audio_replace_ui::delete(ui, opened, vec![id]);
     }

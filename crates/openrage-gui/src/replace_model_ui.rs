@@ -155,7 +155,7 @@ fn view(c: &Choice) -> ReplaceModelView {
         done: c.done.is_some(),
         result: result.into(),
         warnings: warnings.into(),
-        error: c.error.as_str().into(),
+        error: told(&c.error).into(),
     }
 }
 
@@ -357,7 +357,7 @@ fn finish(ui: &AppWindow, choice: &Choice, result: anyhow::Result<Outcome>) {
             // Only where the file is shown; the user may have gone elsewhere.
             let here = current.eq_ignore_ascii_case(&folder);
             show_applied(ui, &current, here.then_some(name.as_str()));
-            let mut said = told(&format!("Replaced the meshes of {name}"));
+            let mut said = told(format!("Replaced the meshes of {name}"));
             if done.copied {
                 said.push_str(&text_with(" (archive copied into the {} folder first)", overlay_name()));
             }
@@ -369,7 +369,7 @@ fn finish(ui: &AppWindow, choice: &Choice, result: anyhow::Result<Outcome>) {
         }
         Err(e) => {
             log::error!("Replacing the meshes of {} failed: {e:#}", choice.vpath);
-            ui.set_status(failed(format!("{name} was not changed: {e:#}")).into());
+            ui.set_status(told(failed(format!("{name} was not changed: {e:#}"))).into());
             with_choice(|c| {
                 c.running = false;
                 c.error = format!("Nothing was changed: {e:#}");

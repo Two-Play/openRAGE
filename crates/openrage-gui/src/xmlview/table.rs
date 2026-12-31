@@ -132,7 +132,7 @@ fn open_table(win: &XmlWindow, state: &Rc<RefCell<State>>, table: &Shared, names
         id.and_then(|id| Table::of(&s, id).map(|t| (t, resolve_text(&s.entries[id].label, names.as_ref()))))
     };
     let Some((t, title)) = built else {
-        win.set_status("This node is not a list of structures of one kind.".into());
+        win.set_status(crate::told("This node is not a list of structures of one kind.").into());
         return;
     };
     let columns: Vec<XmlColumn> =
@@ -178,7 +178,7 @@ fn select_in_tree(
             show_fields(pos as i32);
             win.invoke_reveal_node(pos as i32);
         }
-        None => win.set_status("The filter of the tree hides this item.".into()),
+        None => win.set_status(crate::told("The filter of the tree hides this item.").into()),
     }
 }
 
@@ -197,7 +197,7 @@ fn cell_action(win: &XmlWindow, state: &Rc<RefCell<State>>, table: &Shared, serv
     };
     match link {
         Some(link) => (services.opener)(win, &link, action),
-        None => win.set_status("This value does not name a file.".into()),
+        None => win.set_status(crate::told("This value does not name a file.").into()),
     }
 }
 

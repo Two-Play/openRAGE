@@ -126,7 +126,7 @@ fn extract_entry_into(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId, out: PathBuf)
             if last.elapsed() > Duration::from_millis(100) {
                 last = Instant::now();
                 let msg = format!("Extracting… {} files, {} — {path}", s.files, human_size(s.bytes));
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
             }
         });
         let msg = extract_message(result);
@@ -170,7 +170,7 @@ fn extract_into(
             if last.elapsed() > Duration::from_millis(100) {
                 last = Instant::now();
                 let msg = format!("Extracting… {} files, {} — {path}", s.files, human_size(s.bytes));
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
             }
         });
         let msg = match result {

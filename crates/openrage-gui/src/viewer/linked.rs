@@ -17,7 +17,7 @@ pub(super) fn start(win: &ViewerWindow, state: &SharedState) {
     };
     let vpath = win.get_path().to_string();
     let ped = state.borrow().model().and_then(|m| m.loaded.ped.as_ref().map(|p| p.name.clone()));
-    win.set_anim_status("Looking up the animations the game links to this model …".into());
+    win.set_anim_status(crate::told("Looking up the animations the game links to this model …").into());
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let model = ModelRef { vpath: &vpath, ped: ped.as_deref() };
@@ -39,7 +39,7 @@ pub(super) fn start(win: &ViewerWindow, state: &SharedState) {
 pub(super) fn show(win: &ViewerWindow, state: &SharedState) -> bool {
     let Some(linked) = state.borrow().links.clone() else { return false };
     let (rows, results, sources) = rows(&linked.links);
-    win.set_anim_status(status(&linked).into());
+    win.set_anim_status(crate::told(status(&linked)).into());
     win.set_anim_results(ModelRc::new(VecModel::from(rows)));
     win.set_anim_dictionary("".into());
     let openable = results.first().is_some_and(|v| v.contains('/'));
@@ -70,7 +70,8 @@ pub(super) fn rows(links: &[Link]) -> (Vec<ClipRow>, Vec<String>, Vec<String>) {
         let default = if i == 0 { "Default · " } else { "" };
         let missing = if link.vpath.is_none() { " · not in the game's files" } else { "" };
         let name = link.vpath.as_deref().map_or(link.dictionary.as_str(), |v| v.rsplit('/').next().unwrap_or(v));
-        rows.push(ClipRow { name: name.into(), info: format!("{default}from {}{missing}", link.source).into() });
+        let info = format!("{default}from {}{missing}", link.source);
+        rows.push(ClipRow { name: name.into(), info: crate::told(info).into() });
         results.push(link.vpath.clone().unwrap_or_else(|| link.dictionary.clone()));
         sources.push(link.source.clone());
     }
@@ -90,7 +91,12 @@ pub(super) fn status(linked: &Linked) -> String {
     } else {
         "Search above for others; an empty search lists these again."
     };
-    [found.as_str(), linked.note.as_str(), search].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+    [found.as_str(), linked.note.as_str(), search]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(crate::told)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// An empty search lists the linked dictionaries again; anything else searches.

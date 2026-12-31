@@ -99,7 +99,7 @@ pub(super) fn wire_actions(win: &XmlWindow, state: &Rc<RefCell<State>>, services
         };
         match link {
             Some(link) => (services.opener)(&win, &link, action),
-            None => win.set_status("This value does not name a file.".into()),
+            None => win.set_status(crate::told("This value does not name a file.").into()),
         }
     });
 }

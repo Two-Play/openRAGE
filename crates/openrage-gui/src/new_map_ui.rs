@@ -19,7 +19,7 @@ pub(crate) fn ask(ui: &AppWindow, extension: &'static str) {
 /// Creates the file `name` (`extension` is added if missing) in the open folder `dir`, then shows it selected.
 pub(crate) fn create(ui: &AppWindow, dir: &str, name: &str, extension: &str) {
     if !ui.get_edit_mode() {
-        return ui.set_status("Unlock editing first.".into());
+        return ui.set_status(told("Unlock editing first.").into());
     }
     // The name may be typed after another task started.
     if mods_ui::refuse_while_writing(ui) {

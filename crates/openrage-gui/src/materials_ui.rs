@@ -151,10 +151,10 @@ fn view(o: &Open) -> MaterialsView {
         materials: ModelRc::new(VecModel::from(entries)),
         material: o.material as i32,
         changes: o.changed.len() as i32,
-        said: o.said.as_str().into(),
+        said: told(&o.said).into(),
         keys: gta6,
         note: if gta6 { openrage_app::gta6::install::NOT_LOADED.into() } else { SharedString::new() },
-        error: o.error.as_str().into(),
+        error: told(&o.error).into(),
         ..Default::default()
     };
     if let Some(m) = o.shown() {
@@ -416,7 +416,7 @@ fn finish(ui: &AppWindow, vpath: &str, result: anyhow::Result<(PathBuf, Material
         }
         Err(e) => {
             log::error!("Changing the materials of {vpath} failed: {e:#}");
-            ui.set_status(failed(format!("{name} was not changed: {e:#}")).into());
+            ui.set_status(told(failed(format!("{name} was not changed: {e:#}"))).into());
             with_open(|o| {
                 (o.running, o.closing) = (false, false);
                 o.error = format!("Nothing was changed: {e:#}");

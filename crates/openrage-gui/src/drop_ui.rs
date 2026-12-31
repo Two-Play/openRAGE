@@ -357,7 +357,7 @@ fn package_dropped(ui: &AppWindow, paths: &[PathBuf]) -> bool {
 
 /// Files dropped on the file list (from the `DropArea` or from another application): asks where to copy them.
 pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
-    let Some(game_dir) = game_dir() else { return ui.set_status("Open a game first.".into()) };
+    let Some(game_dir) = game_dir() else { return ui.set_status(told("Open a game first.").into()) };
     if package_dropped(ui, &paths) {
         return;
     }
@@ -370,11 +370,12 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let place = with_app(|a| a.listing.as_ref().map(|l| place_of(l, overlay)));
     let place = match place {
         Some(Ok(p)) => p,
-        Some(Err(reason)) => return ui.set_status(reason.into()),
+        Some(Err(reason)) => return ui.set_status(told(reason).into()),
         None => return,
     };
     if dropped.files.is_empty() {
-        return ui.set_status("Nothing to copy: only files and folders (with files in them) can be dropped.".into());
+        return ui
+            .set_status(told("Nothing to copy: only files and folders (with files in them) can be dropped.").into());
     }
     let game = game_kind(&game_dir);
     let mut offer = offer(&game, &place, &mods_shown(&game_dir, &place, game.overlay));
@@ -399,14 +400,14 @@ pub(crate) fn ask(ui: &AppWindow, title: String, names: String, pending: Pending
 fn show_dialog(ui: &AppWindow, title: String, names: String, pending: Pending, [here, mods]: [String; 2]) {
     let offer = &pending.offer;
     let here = warned(&offer.here, here, with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
-    ui.set_drop_title(title.into());
-    ui.set_drop_names(names.into());
+    ui.set_drop_title(told(title).into());
+    ui.set_drop_names(told(names).into());
     ui.set_drop_moves(pending.paste.as_ref().is_some_and(clipboard_ui::Job::is_move));
-    ui.set_drop_here_path(offer.here.shown.clone().into());
+    ui.set_drop_here_path(told(&offer.here.shown).into());
     ui.set_drop_here_note(here.into());
     ui.set_drop_here_ok(offer.here.target.is_ok());
     ui.set_drop_mods_path(offer.mods.shown.clone().into());
-    ui.set_drop_mods_note(mods.into());
+    ui.set_drop_mods_note(told(mods).into());
     ui.set_drop_mods_ok(offer.mods.target.is_ok());
     with_app(|a| a.pending_drop = Some(pending));
     ui.set_drop_visible(true);
@@ -422,10 +423,10 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     }
     let target = match choice.target {
         Ok(t) => t,
-        Err(reason) => return ui.set_status(reason.into()),
+        Err(reason) => return ui.set_status(told(reason).into()),
     };
     if !ui.get_edit_mode() {
-        return ui.set_status("Copying needs edit mode: unlock editing, then drop the files again.".into());
+        return ui.set_status(told("Copying needs edit mode: unlock editing, then drop the files again.").into());
     }
     // Another task may have started while the dialog was open.
     if mods_ui::refuse_while_writing(ui) {
@@ -457,7 +458,7 @@ fn replace_entry(
     select: Option<String>,
 ) {
     let Target::Archive { vpath, in_game } = target else {
-        return ui.set_status("Only entries of archives can be replaced this way.".into());
+        return ui.set_status(told("Only entries of archives can be replaced this way.").into());
     };
     let keep_original = with_app(|a| a.cfg.keep_originals.unwrap_or(true));
     let dest = if in_game { Dest::Game { keep_original } } else { Dest::Overlay };
@@ -491,11 +492,13 @@ pub(crate) fn in_game_warning(keeps_original: bool) -> &'static str {
     }
 }
 
-/// `note` with the warning in front, when the choice changes a game archive in place.
+/// `note` in the window's language, with the warning in front when the choice changes a game archive in place.
 pub(crate) fn warned(choice: &Choice, note: String, keeps_original: bool) -> String {
+    let note = told(note);
+    let warning = || told(in_game_warning(keeps_original));
     match &choice.target {
-        Ok(Target::Archive { in_game: true, .. }) if note.is_empty() => in_game_warning(keeps_original).to_owned(),
-        Ok(Target::Archive { in_game: true, .. }) => format!("{} {note}", in_game_warning(keeps_original)),
+        Ok(Target::Archive { in_game: true, .. }) if note.is_empty() => warning(),
+        Ok(Target::Archive { in_game: true, .. }) => format!("{} {note}", warning()),
         _ => note,
     }
 }
@@ -532,9 +535,8 @@ fn copy_into_folder(ui: &AppWindow, job: FolderJob, select: Option<String>) {
             match result {
                 Ok(_) => {
                     show_copied(&ui, job.root == LooseRoot::Overlay, &current, select.as_deref());
-                    ui.set_status(
-                        format!("{} — {:.2}s", told(&job.description), started.elapsed().as_secs_f32()).into(),
-                    );
+                    let done = told(&job.description);
+                    ui.set_status(slint::format!("{done} — {:.2}s", started.elapsed().as_secs_f32()));
                 }
                 Err(e) => show_error(&ui, format!("Copying failed: {e:#}")),
             }

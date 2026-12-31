@@ -358,8 +358,8 @@ fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     }
     set_text(win, &doc.text);
     win.set_editable(ui.get_edit_mode());
-    win.set_locked_reason(doc.locked_reason.clone().into());
-    win.set_status(status_line(doc).into());
+    win.set_locked_reason(crate::told(&doc.locked_reason).into());
+    win.set_status(crate::told(status_line(doc)).into());
     win.set_has_tabs(doc.tab_mark);
     set_views(win, doc);
 }
@@ -420,13 +420,13 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
             Ok(b) => b,
             Err(e) => {
                 log::error!("Cannot save: {e}");
-                win.set_status(crate::told(&format!("Cannot save: {e}")).into());
+                win.set_status(crate::told(format!("Cannot save: {e}")).into());
                 check.refused(&win, &e);
                 return;
             }
         };
         win.set_saving(true);
-        win.set_status(crate::told(&format!("Saving {}…", doc.name)).into());
+        win.set_status(crate::told(format!("Saving {}…", doc.name)).into());
         let w2 = w.clone();
         let lights = check.lights(&text);
         crate::save_file(&ui, doc.vpath.clone(), bytes, format!("Edited {}", doc.name), move |result| {
@@ -435,7 +435,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
             match result {
                 Ok(msg) => {
                     win.set_modified(false);
-                    win.set_status(msg.into());
+                    win.set_status(crate::told(msg).into());
                     check::show_lights(&win, &lights);
                     if win.get_confirm_close() {
                         win.set_confirm_close(false);
@@ -443,7 +443,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
                 }
                 Err(e) => {
                     log::error!("Saving failed: {e}");
-                    win.set_status(crate::told(&format!("Saving failed: {e}")).into());
+                    win.set_status(crate::told(format!("Saving failed: {e}")).into());
                 }
             }
         });
@@ -467,7 +467,7 @@ fn wire_main_window_links(win: &EditorWindow, ui: &AppWindow) {
             Ok(()) => format!("Copied {path}"),
             Err(e) => format!("Cannot copy to the clipboard: {e}"),
         };
-        win.set_status(msg.into());
+        win.set_status(crate::told(msg).into());
     });
 }
 
@@ -496,7 +496,7 @@ fn wire_views(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
         set_text(&win, &text);
         doc.text = text;
         win.set_view(i);
-        win.set_status(status_line(&doc).into());
+        win.set_status(crate::told(status_line(&doc)).into());
         reset_view_soon(&win);
     });
 }
@@ -535,16 +535,16 @@ fn wire_reload(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) 
                 set_text(&win, &show_tabs(&new.text, win.get_tabs_shown()));
                 reset_view_soon(&win);
                 win.set_has_tabs(new.tab_mark);
-                win.set_locked_reason(new.locked_reason.clone().into());
+                win.set_locked_reason(crate::told(&new.locked_reason).into());
                 win.set_modified(false);
-                win.set_status(status_line(&new).into());
+                win.set_status(crate::told(status_line(&new)).into());
                 set_views(&win, &new);
                 *d.borrow_mut() = new;
             }
-            Ok(None) => win.set_status("The file is no longer text.".into()),
+            Ok(None) => win.set_status(crate::told("The file is no longer text.").into()),
             Err(e) => {
                 log::error!("Cannot read the file: {e:#}");
-                win.set_status(format!("Cannot read the file: {e:#}").into());
+                win.set_status(crate::told(format!("Cannot read the file: {e:#}")).into());
             }
         }
     });

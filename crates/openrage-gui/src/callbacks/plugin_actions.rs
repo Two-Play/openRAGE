@@ -14,7 +14,7 @@ pub(super) fn toggle_plugin(ui: &AppWindow, id: &str, on: bool) {
 /// Reads the plugins again.
 pub(super) fn reload_plugins(ui: &AppWindow) {
     read_plugins(ui);
-    ui.set_status("Plugins reloaded".into());
+    ui.set_status(told("Plugins reloaded").into());
 }
 
 /// Reads the plugins with the current choices and shows what came of it.
@@ -43,13 +43,13 @@ pub(super) fn confirm_plugin_package(ui: &AppWindow) {
     let result = with_app(|a| plugins::install(&a.cfg, &package));
     after_plugins_change(ui);
     ui.set_status(
-        match result {
+        told(match result {
             Ok(_) if plugins::is_enabled(&package.manifest.id) => {
                 format!("Installed {name}; it is on.")
             }
             Ok(_) => format!("Installed {name}. Turn it on in Settings → Plugins."),
             Err(e) => format!("Installing {name} failed: {e:#}"),
-        }
+        })
         .into(),
     );
 }
@@ -59,10 +59,10 @@ pub(super) fn uninstall_plugin(ui: &AppWindow, id: &str) {
     let result = with_app(|a| plugins::uninstall(&mut a.cfg, id)).and_then(|()| try_save_settings(ui));
     after_plugins_change(ui);
     ui.set_status(
-        match result {
+        told(match result {
             Ok(()) => format!("Uninstalled {id}."),
             Err(e) => format!("Cannot uninstall {id}: {e:#}"),
-        }
+        })
         .into(),
     );
 }
@@ -106,6 +106,6 @@ pub(super) fn open_game_folder(ui: &AppWindow) {
                 show_error(ui, e);
             }
         }
-        None => ui.set_status("Open a game first.".into()),
+        None => ui.set_status(told("Open a game first.").into()),
     }
 }

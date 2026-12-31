@@ -134,7 +134,7 @@ pub(super) fn show_list(ui: &AppWindow, listing: Listing, summary: String, recor
     set_location(ui, &vpath);
     ui.set_search_mode(true);
     ui.set_show_language(show_language);
-    ui.set_search_summary(summary.into());
+    ui.set_search_summary(told(summary).into());
     ui.set_tree_selected(-1);
     refresh_files(ui, None);
     show_folder_info(ui);

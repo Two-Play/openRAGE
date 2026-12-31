@@ -198,7 +198,7 @@ fn run(ui: &AppWindow, win: &SearchWindow, query: &str) {
     }
     win.set_busy(true);
     win.set_failed(false);
-    win.set_summary(format!("Searching for \"{query}\"…").into());
+    win.set_summary(told(format!("Searching for \"{query}\"…")).into());
     let started = search::search_then(ui, query.to_owned(), Arc::clone(&RUN), |_, query, found, ms| {
         if let Some(win) = window() {
             show(&win, &query, found, ms);
@@ -224,7 +224,7 @@ pub(crate) fn show(win: &SearchWindow, query: &str, found: search::Found, ms: u1
             (Vec::new(), format!("Search failed: {e}"))
         }
     };
-    win.set_summary(summary.into());
+    win.set_summary(told(summary).into());
     PATHS.with(|p| *p.borrow_mut() = items.iter().map(|i| i.vpath.clone().unwrap_or_default()).collect());
     win.set_hits(ModelRc::new(VecModel::from(items.iter().map(hit).collect::<Vec<_>>())));
     locate_text_hits(query, &items);

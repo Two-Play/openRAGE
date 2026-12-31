@@ -42,7 +42,7 @@ pub(crate) fn show_audio_container(ui: &AppWindow, vpath: String, mut info: Meta
             info.push(note("Click a sound to play it, or double-click the container to open it."));
             set_meta(ui, &info);
             ui.set_suggest_icon("audio".into());
-            ui.set_suggest_title(format!("{} sound(s) in this container", rows.len()).into());
+            ui.set_suggest_title(told(format!("{} sound(s) in this container", rows.len())).into());
             ui.set_suggestions(ModelRc::new(VecModel::from(rows)));
             with_app(|a| {
                 a.suggestions = names;

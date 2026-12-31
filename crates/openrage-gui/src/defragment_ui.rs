@@ -33,7 +33,7 @@ pub(crate) fn start(ui: &AppWindow, vpath: String) {
                     if done.saved() > 0 {
                         show_applied(&ui, &current, Some(&name));
                     }
-                    ui.set_status(message(&done).into());
+                    ui.set_status(told(message(&done)).into());
                 }
                 Err(e) => show_error(&ui, format!("Cannot defragment {name}: {e:#}")),
             }

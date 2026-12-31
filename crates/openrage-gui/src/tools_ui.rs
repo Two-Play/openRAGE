@@ -84,7 +84,7 @@ pub(crate) fn open_tool(ui: &AppWindow, index: usize) {
         let Some(win) = w.upgrade() else { return };
         let text = win.get_result().to_string();
         if let Err(e) = copy_to_clipboard(&text) {
-            win.set_error(format!("Cannot copy to the clipboard: {e}").into());
+            win.set_error(told(format!("Cannot copy to the clipboard: {e}")).into());
         }
     });
     compute(&win.as_weak(), &tool, &generation, values.borrow().clone(), 0);
@@ -122,7 +122,7 @@ fn compute(
                     return;
                 }
                 w.set_running(false);
-                w.set_error(result.error.into());
+                w.set_error(told(result.error).into());
                 w.set_info(result.info.into());
                 w.set_result(result.text.into());
                 let rows: Vec<ToolResultRow> = result

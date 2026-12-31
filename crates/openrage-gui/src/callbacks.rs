@@ -73,7 +73,7 @@ fn wire_navigation(ui: &AppWindow) {
                         Ok(()) => format!("Copied {vpath}"),
                         Err(e) => format!("Cannot copy to the clipboard: {e}"),
                     };
-                    ui.set_status(msg.into());
+                    ui.set_status(told(msg).into());
                 }
                 _ => {}
             }
@@ -746,7 +746,7 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
         let paths: Vec<PathBuf> = data.file_paths().map(|it| it.map(Path::to_path_buf).collect()).unwrap_or_default();
         with_ui(&w, |ui| {
             if paths.is_empty() {
-                ui.set_status("Only files and folders can be dropped here.".into());
+                ui.set_status(told("Only files and folders can be dropped here.").into());
             } else {
                 drop_ui::files_dropped(ui, paths);
             }
@@ -801,12 +801,12 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
             let target = if on { install::WriteTarget::Game } else { install::WriteTarget::Overlay };
             match install::set_write_target(&game_dir, target) {
                 Ok(()) => ui.set_status(
-                    if on {
+                    told(if on {
                         "Changes now go into the game files; originals are kept and can be restored in History."
                             .to_owned()
                     } else {
                         format!("Changes now go into the {} folder.", overlay_name())
-                    }
+                    })
                     .into(),
                 ),
                 Err(e) => show_error(ui, format!("{e:#}")),
@@ -917,7 +917,7 @@ fn wire_about(ui: &AppWindow) {
                 Ok(n) => format!("Loaded {n} native names; script disassemblies show them from now on."),
                 Err(e) => format!("Cannot load native names: {e:#}"),
             };
-            let _ = w.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+            let _ = w.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
         });
     });
 }
@@ -1102,7 +1102,7 @@ fn row_plugin_action(ui: &AppWindow, row: usize, index: usize) {
     if let Some((name, vpath, folder)) = target {
         match plugins::action_at(&name, folder, index) {
             Some(action) => run_plugin_action(ui, action, vpath),
-            None => ui.set_status("This plugin action is no longer available.".into()),
+            None => ui.set_status(told("This plugin action is no longer available.").into()),
         }
     }
 }
@@ -1173,7 +1173,7 @@ fn row_export_gltf(ui: &AppWindow, row: usize) {
     if loaded {
         ui.invoke_export_gltf();
     } else if ped {
-        ui.set_status("The model is still loading.".into());
+        ui.set_status(told("The model is still loading.").into());
     } else {
         batch_ui::extract_as(ui, "glb");
     }
@@ -1188,7 +1188,7 @@ pub(crate) fn reveal_vpath(ui: &AppWindow, vpath: &str, open_folder: bool) {
         file_manager::disk_path(game_dir, mods.as_deref(), vpath)
     });
     let Some(path) = found else {
-        return ui.set_status("This is not on disk or in an archive on disk.".into());
+        return ui.set_status(told("This is not on disk or in an archive on disk.").into());
     };
     let shown = if open_folder && path.is_dir() { file_manager::open(&path) } else { file_manager::reveal(&path) };
     if let Err(e) = shown {
@@ -1243,7 +1243,7 @@ fn copy_hash(ui: &AppWindow, stem: &str) {
         Ok(()) => format!("Copied {text} (hash of {stem})"),
         Err(e) => format!("Cannot copy to the clipboard: {e}"),
     };
-    ui.set_status(msg.into());
+    ui.set_status(told(msg).into());
 }
 
 pub(crate) fn show_in_folder(ui: &AppWindow, v: &str) {
@@ -1282,7 +1282,7 @@ fn row_copy_action(ui: &AppWindow, row: usize, action: &str) {
             Ok(()) => format!("Copied {text}"),
             Err(e) => format!("Cannot copy to the clipboard: {e}"),
         };
-        ui.set_status(msg.into());
+        ui.set_status(told(msg).into());
     }
 }
 

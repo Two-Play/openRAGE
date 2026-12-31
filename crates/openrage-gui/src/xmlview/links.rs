@@ -112,24 +112,24 @@ pub(crate) fn find(index: &Path, name: &str, extensions: &[&str]) -> Result<Vec<
 /// Follows a link: a search right away, else finding the file first.
 fn follow(ui: &AppWindow, win: &XmlWindow, link: &Link, action: LinkAction) {
     if action == LinkAction::Search || link.kind.extensions().is_empty() {
-        win.set_status(format!("Searching for {} in the main window …", link.name).into());
+        win.set_status(crate::told(format!("Searching for {} in the main window …", link.name)).into());
         crate::start_search(ui, link.name.clone(), true);
         return;
     }
-    let what = format!("{} {}", link.kind.label(), link.name);
+    let what = format!("{} {}", crate::file_types::text(link.kind.label()), link.name);
     let index: Option<PathBuf> = crate::with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::index_path(&d));
     let Some(index) = index else {
-        win.set_status(format!("Cannot look for the {what}: no game folder is open.").into());
+        win.set_status(crate::told(format!("Cannot look for the {what}: no game folder is open.")).into());
         return;
     };
-    win.set_status(format!("Looking for the {what} …").into());
+    win.set_status(crate::told(format!("Looking for the {what} …")).into());
     let (main, w, link) = (ui.as_weak(), win.as_weak(), link.clone());
     std::thread::spawn(move || {
         let found = find(&index, &link.name, link.kind.extensions());
         let _ = main.upgrade_in_event_loop(move |ui| {
             if let Some(win) = w.upgrade() {
                 let msg = arrive(&ui, &link, action, found);
-                win.set_status(msg.into());
+                win.set_status(crate::told(msg).into());
             }
         });
     });
@@ -137,7 +137,7 @@ fn follow(ui: &AppWindow, win: &XmlWindow, link: &Link, action: LinkAction) {
 
 /// Acts on what was found and says what happened.
 fn arrive(ui: &AppWindow, link: &Link, action: LinkAction, found: Result<Vec<String>, String>) -> String {
-    let what = format!("{} {}", link.kind.label(), link.name);
+    let what = format!("{} {}", crate::file_types::text(link.kind.label()), link.name);
     match found.map(|v| decide(&v)) {
         Err(e) => format!("Cannot look for the {what}: {e}."),
         Ok(Found::One(vpath)) => open_found(ui, &vpath, action),

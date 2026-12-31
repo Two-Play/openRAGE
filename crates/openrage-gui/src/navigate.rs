@@ -165,7 +165,7 @@ fn say_opening_later(ui: &AppWindow, path: &str, counter: Arc<AtomicU64>, genera
             && let Some(ui) = weak.upgrade()
         {
             let label = if path.is_empty() { "the game folder" } else { &path };
-            ui.set_status(format!("Opening {label}…").into());
+            ui.set_status(told(format!("Opening {label}…")).into());
         }
     });
 }

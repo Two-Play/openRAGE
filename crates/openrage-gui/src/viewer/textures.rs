@@ -140,7 +140,7 @@ pub(super) fn added(model: &ModelPreview) -> Vec<(String, TextureDictionary)> {
 fn finish(w: &slint::Weak<ViewerWindow>, state: &SharedState, result: Result<String>) {
     let Some(win) = w.upgrade() else { return };
     match result {
-        Ok(text) => win.set_texture_status(text.into()),
+        Ok(text) => win.set_texture_status(crate::told(text).into()),
         Err(e) => win.set_texture_status(format!("{e:#}").into()),
     }
     let st = state.borrow();
