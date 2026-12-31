@@ -100,7 +100,11 @@ fn an_import_is_offered_where_it_can_be_written() {
     assert_eq!(imports("GTA V", &disk(), "a.ydr", Resource), [], "a model goes into an archive");
     assert_eq!(imports("GTA V", &archive, "a.gfx", File), [Format::Swf]);
     assert_eq!(imports("GTA V", &disk(), "a.ymt", File), [Format::Xml]);
-    assert_eq!(imports("GTA V", &archive, "a.awc", File), [Format::OpenFormats], "sounds are replaced one by one");
+    assert_eq!(imports("GTA V", &archive, "a.awc", File), [Format::Wav, Format::OpenFormats]);
+    assert_eq!(imports("GTA V", &disk(), "a.awc", File), [], "sounds go into an archive");
+    for (game, name) in [("GTA IV", "bank"), ("RDR2", "a.awc"), ("GTA VI", "a.awc")] {
+        assert_eq!(imports(game, &archive, name, File), [Format::Wav], "{game}");
+    }
     assert_eq!(imports("GTA VI", &archive, "a.#dr", Resource), [Format::Obj]);
     assert_eq!(imports("GTA VI", &archive, "a.#map", Resource), [Format::Xml]);
     crate::navigate::set_game_label("GTA V");

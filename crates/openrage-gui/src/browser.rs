@@ -122,9 +122,15 @@ pub fn is_video(name: &str) -> bool {
     lower.ends_with(".bk2") || lower.ends_with(".bik")
 }
 
-/// Whether a file name is an audio container that can be opened like a folder.
+/// Whether a file name is an audio container that can be opened like a folder: an `.awc`, or in GTA IV a file
+/// without an extension (told by the open game, which only the window's thread knows).
 pub fn is_audio(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".awc")
+    openrage_app::audio::is_audio(name) || is_gta4_sound(name)
+}
+
+/// Whether a file of this name is a sound file while GTA IV is open.
+pub fn is_gta4_sound(name: &str) -> bool {
+    crate::game_label() == "GTA IV" && openrage_app::audio::is_container(Game::Gta4, name)
 }
 
 /// Whether a file name is a texture dictionary that can be opened like a folder.
@@ -381,7 +387,7 @@ fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listi
     let not_found = matches!(err, RpfError::NotFound(_));
     // `…/name.ytd/texture`, `…/model.ydr/textures/texture` or `…/name.awc/sound`: open the container and select
     // the item.
-    if not_found && is_container_item(&vpath) {
+    if not_found && is_container_item(ctx.game_dir, &vpath) {
         return ctx.list_parent_selecting(&vpath);
     }
     // `…/pool.ttpf/000000-000063`: a page of a GTA VI texture pool.
@@ -400,8 +406,11 @@ fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listi
 }
 
 /// Whether `vpath` names an item inside a texture dictionary (also a model's own) or audio container.
-fn is_container_item(vpath: &str) -> bool {
-    parent(vpath).is_some_and(|p| is_texture_dict(&p) || is_audio(&p) || model_of_textures(&p).is_some())
+fn is_container_item(game_dir: &Path, vpath: &str) -> bool {
+    let Some(p) = parent(vpath) else { return false };
+    let game = openrage_app::detect::game_of(game_dir, &["gta4"]);
+    let audio = openrage_app::audio::is_audio(&p) || game.is_some_and(|g| openrage_app::audio::is_container(g, &p));
+    is_texture_dict(&p) || audio || model_of_textures(&p).is_some()
 }
 
 fn list_pool_page_path(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
@@ -541,9 +550,14 @@ fn list_plain_file(
     if is_texture_pool(&vpath) {
         return Ok((list_pool(vpath, &file, origin)?, None));
     }
-    let game = openrage_app::detect::game_of(ctx.game_dir, &["rdr2", "gta6"]);
-    if let (true, Some(game)) = (is_audio(&vpath), game) {
-        return Ok((list_loose_audio(vpath, &file, game, origin)?, None));
+    match openrage_app::detect::game_of(ctx.game_dir, &["rdr2", "gta6", "gta4"]) {
+        Some(Game::Gta4) if openrage_app::audio::is_container(Game::Gta4, &vpath) => {
+            return list_gta4_sounds(ctx, vpath, std::fs::read(file)?, origin);
+        }
+        Some(game @ (Game::Rdr2 | Game::Gta6)) if openrage_app::audio::is_audio(&vpath) => {
+            return Ok((list_loose_audio(vpath, &file, game, origin)?, None));
+        }
+        _ => {}
     }
     let rdr2 = rage_mods::overlay::is_rdr2(ctx.game_dir);
     if !is_texture_dict(&vpath) || !(rdr2 || is_loose_resource(&file)) {
@@ -562,13 +576,30 @@ fn list_gta4_file(
     i: rage_rpf::Gta4EntryId,
     origin: Origin,
 ) -> Result<(Listing, Option<String>), RpfError> {
-    if !(is_texture_dict(&a.entry(i).name) && a.entry(i).resource_type().is_some()) {
+    let resource = a.entry(i).resource_type().is_some();
+    if !resource && openrage_app::audio::is_container(Game::Gta4, &a.entry(i).name) {
+        return list_gta4_sounds(ctx, vpath, a.read(i)?, origin);
+    }
+    if !(resource && is_texture_dict(&a.entry(i).name)) {
         return ctx.list_parent_selecting(&vpath);
     }
     let dict = rage_formats::ytd::parse_gta4(&a.read_resource(i)?)
         .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: e.to_string() })?;
     // GTA IV dictionaries can be changed.
     Ok((texture_listing(vpath, dict, origin, false), None))
+}
+
+/// The sounds of a file of GTA IV without an extension; one that holds none is only shown in its folder.
+fn list_gta4_sounds(
+    ctx: &ListCtx,
+    vpath: String,
+    data: Vec<u8>,
+    origin: Origin,
+) -> Result<(Listing, Option<String>), RpfError> {
+    match rage_formats::awc::Awc::from_gta4(data) {
+        Ok(sounds) => Ok((audio_listing(vpath, sounds, origin), None)),
+        Err(_) => ctx.list_parent_selecting(&vpath),
+    }
 }
 
 /// Marks the items of `listing` that `mod_items` replace or contain, and lists the ones they add.
@@ -733,7 +764,7 @@ fn audio_listing(vpath: String, awc: rage_formats::awc::Awc, origin: Origin) -> 
     let items = match &awc.stream_format {
         Some(f) => {
             let secs = awc.sounds.first().map_or(0.0, |s| s.duration_secs());
-            let size = awc.chunk(0, rage_formats::awc::CHUNK_DATA).map_or(0, |c| c.size as u64);
+            let size = awc.stored_len(0) as u64;
             vec![item(
                 format!("{} (stream)", last_segment(&vpath).trim_end_matches(".awc")),
                 size,
@@ -743,12 +774,8 @@ fn audio_listing(vpath: String, awc: rage_formats::awc::Awc, origin: Origin) -> 
         None => awc
             .sounds
             .iter()
-            .map(|s| {
-                let stream = awc.streams.iter().position(|(sid, _)| *sid == s.id);
-                let size =
-                    stream.and_then(|i| awc.chunk(i, rage_formats::awc::CHUNK_DATA)).map_or(0, |c| c.size as u64);
-                item(format!("{:08x}", s.id), size, seconds(s.duration_secs()))
-            })
+            .enumerate()
+            .map(|(i, s)| item(format!("{:08x}", s.id), awc.stored_len(i) as u64, seconds(s.duration_secs())))
             .collect(),
     };
     Listing { vpath, origin, location: Location::Audio { awc: Arc::new(awc) }, items }

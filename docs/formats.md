@@ -64,7 +64,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.wad` | Animation dictionary | animations | text | as text | text | partial | A new animation needs the tracks of one that is there. |
 | `.anim` | Animation dictionary | – | – | – | – | bytes only | Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known. |
 | `.art` | Euphoria character | – | – | – | – | bytes only | NaturalMotion's own library format, which is not read; only the bytes are shown. |
-| (no extension) | Audio container | – | WAV | – | WAV | partial | Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them. |
+| (no extension) | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added or deleted. |
 | `.dat11` `.dat12` `.dat15` `.dat16` | Audio data | text | text | as text | text | partial | Entries, names and values can be changed as text; most values are only numbers there, as their meaning is not known. |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.cli` | Replay clip | – | – | – | – | bytes only | A recording of the game's own memory, frame by frame, which only the game can play. |

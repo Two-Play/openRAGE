@@ -43,6 +43,7 @@ pub type Decrypt<'a> = &'a dyn Fn(&mut [u8]);
 /// Per channel of a stream, per block: data, samples to skip, samples.
 type StreamBlocks<'a> = Vec<Vec<(&'a [u8], usize, usize)>>;
 
+mod gta4;
 mod resample;
 mod stream;
 mod stream_write;
@@ -164,6 +165,8 @@ pub struct Awc {
     pub stream_format: Option<StreamFormat>,
     /// Whether the file needed decryption.
     pub encrypted: bool,
+    /// The sound file of GTA IV this is made from ([`Awc::from_gta4`]).
+    pub gta4: Option<Box<crate::ivaud::SoundFile>>,
 }
 
 fn u16_at(d: &[u8], o: usize) -> Result<u16, AwcError> {
@@ -309,7 +312,7 @@ impl Awc {
 
         // RDR2's containers are not encrypted; their flag bits mean other things.
         let rdr2 = rdr2 || gta6 || has_rdr2_chunks(&streams);
-        let mut awc = Awc { data, flags, streams, sounds: Vec::new(), stream_format: None, encrypted };
+        let mut awc = Awc { data, flags, streams, sounds: Vec::new(), stream_format: None, encrypted, gta4: None };
         awc.read_contents(decrypt, rdr2)?;
         Ok(awc)
     }
@@ -712,12 +715,28 @@ fn decode_codec(sound: &Sound, all: &[u8], data: &[u8], samples: usize) -> Resul
 }
 
 impl Awc {
+    /// How many bytes the audio of a sound (index into [`Awc::sounds`]) takes in the file; of a stream, all of it.
+    pub fn stored_len(&self, index: usize) -> usize {
+        if let Some(file) = &self.gta4 {
+            let stream = self.stream_format.is_some();
+            let len = |(_, s): (usize, &crate::ivaud::Sound)| s.stored_len();
+            return file.sounds.iter().enumerate().filter(|(i, _)| stream || *i == index).map(len).sum();
+        }
+        let id = self.sounds.get(index).map(|s| s.id);
+        let stream =
+            if self.stream_format.is_some() { Some(0) } else { self.streams.iter().position(|(s, _)| Some(*s) == id) };
+        stream.and_then(|i| self.chunk(i, CHUNK_DATA)).map_or(0, |c| c.size)
+    }
+
     /// Decodes a single sound (index into [`Awc::sounds`]) of a container
     /// without a multi-channel stream.
     pub fn decode_sound(&self, index: usize) -> Result<Pcm, AwcError> {
         let sound = self.sounds.get(index).ok_or_else(|| damaged("no such sound"))?;
         if self.stream_format.is_some() {
             return self.decode_stream();
+        }
+        if let Some(file) = &self.gta4 {
+            return Self::decode_gta4_sound(file, index);
         }
         let stream = self.streams.iter().position(|(id, _)| *id == sound.id).ok_or_else(|| damaged("no stream"))?;
         let chunk = self.chunk(stream, CHUNK_DATA).ok_or_else(|| damaged("sound without data"))?;
@@ -829,6 +848,9 @@ impl Awc {
 
     /// Decodes a multi-channel stream to one interleaved signal.
     pub fn decode_stream(&self) -> Result<Pcm, AwcError> {
+        if self.gta4.is_some() {
+            return self.decode_gta4_stream();
+        }
         if self.sounds.first().is_some_and(|s| s.codec == Codec::Opus) {
             return self.decode_opus_stream();
         }

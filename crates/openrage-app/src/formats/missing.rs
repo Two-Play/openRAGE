@@ -25,9 +25,9 @@ const NOT_WRITTEN: &str = "The contents of files of this kind are not written as
 const ONLY_BACK: &str = "This format is written only where it can be read back.";
 const ORDER: &str = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps.";
 const NO_SHAPES: &str = "New shapes cannot be written into the collision dictionaries of this game.";
-const IN_OPENED: &str = "Open the file and replace the picture or sound there.";
+const IN_OPENED: &str = "Open the file and replace the picture there.";
 const BY_REPLACING: &str = "Replace… takes files of this format.";
-const LOOSE: &str = "A new model is only written into a file of an archive that is open in the list.";
+const LOOSE: &str = "This is only written into a file of an archive that is open in the list.";
 
 /// Every reason [`Row::missing`] can give.
 pub const REASONS: [&str; 16] = [
@@ -100,8 +100,8 @@ impl Row {
 
     fn why_no_import(&self, format: Format) -> &'static str {
         match format {
-            Format::Png | Format::Dds | Format::Wav if self.edit == Edit::Parts => IN_OPENED,
-            Format::Png | Format::Dds | Format::Wav => BY_REPLACING,
+            Format::Png | Format::Dds if self.edit == Edit::Parts => IN_OPENED,
+            Format::Png | Format::Dds => BY_REPLACING,
             _ if self.imports.contains(&format) => LOOSE,
             // (That of the other collisions is not edited in the window.)
             Format::Gltf | Format::Obj if self.kind.category == Category::Collision && self.edit == Edit::Xml => {

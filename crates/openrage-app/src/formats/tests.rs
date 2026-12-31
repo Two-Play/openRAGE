@@ -371,8 +371,9 @@ fn the_reason_fits_the_file() {
     assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), not_here);
     assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
     assert_eq!(why(gta5, "a.ydr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
-    let opened = Some((true, "Open the file and replace the picture or sound there"));
-    assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
+    let opened = Some((true, "Open the file and replace the picture there"));
+    let loose = Some((true, "This is only written into a file of an archive that is open in the list"));
+    assert_eq!((why(gta5, "a.awc", &[], Wav), why(gta5, "a.ytd", &[], Dds)), (loose, opened));
     let order = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps";
     assert_eq!(why(Game::Gta6, "a.#dr", &[Obj], Gltf), Some((true, order)));
     let kinds = |ext: &str| [Game::Gta4, Game::Rdr2].map(|game| super::of(game, ext).map(|r| r.kind.name));

@@ -362,6 +362,8 @@ fn what_can_be_changed_depends_on_the_game() {
     let rdr2 = locked(&awc, Some(&s.path().join("rdr2")));
     assert_eq!((rdr2, Locked::code(rdr2)), (Some(Locked::Rdr2), 4));
     assert!(Locked::can_replace(rdr2), "but nothing is added or deleted");
+    let bank = Awc::from_gta4(crate::test_env::gta4_bank()).expect("a bank");
+    assert_eq!(locked(&bank, None), Some(Locked::Rdr2));
     assert_eq!(Locked::code(Some(Locked::OtherGame)), 2);
     assert!(!Locked::can_replace(Some(Locked::OtherGame)));
 }

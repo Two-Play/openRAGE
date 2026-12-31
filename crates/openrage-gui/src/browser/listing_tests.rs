@@ -201,6 +201,25 @@ fn a_gta_four_image_lists_its_entries() {
 }
 
 #[test]
+fn a_sound_file_of_gta_four_opens_as_its_sounds() {
+    let s = Scratch::new("gta4-bank");
+    img_bytes(&s, &[("doors", &crate::test_env::gta4_bank()), ("notes", b"no sounds")]);
+    s.write("game/GTAIV.exe", b"");
+    s.write("game/loose/horn", &crate::test_env::gta4_bank());
+    let list = |vpath: &str| list_in(&s.path().join("game"), vpath);
+    for vpath in ["pc/models.img/doors", "loose/horn"] {
+        let (l, _) = list(vpath);
+        let Location::Audio { awc } = &l.location else { panic!("{vpath}: not a container") };
+        assert_eq!((names(&l), l.items[0].size), (vec!["000000ab".to_owned()], 8), "{vpath}");
+        assert_eq!(awc.decode_sound(0).unwrap().samples, [1, 2, 3, 4], "{vpath}");
+    }
+    let (l, select) = list("pc/models.img/doors/000000ab");
+    assert_eq!((l.vpath.as_str(), select.as_deref()), ("pc/models.img/doors", Some("000000ab")));
+    let (l, select) = list("pc/models.img/notes");
+    assert_eq!((l.vpath.as_str(), select.as_deref()), ("pc/models.img", Some("notes")), "not a sound file");
+}
+
+#[test]
 fn the_mods_view_hides_the_mods_folder_and_marks_what_it_changes() {
     let s = game_folder();
     let game = game_path(&s);
