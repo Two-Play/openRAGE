@@ -82,18 +82,23 @@ fn rdr2_clips(
     }
     // By name, which finds changed ones, else by the hash in the archive. Clips of a missing one have no animation.
     let names = outside_names(vpath);
-    let beside = |hash: &u32| {
-        let path = names.get(hash)?;
-        rdr2_resource(rage_mods::resolve(game_dir, path, None).ok()?.0, path).ok()
-    };
-    let in_archive = |hash: &u32| {
-        let rpf = archive.as_ref()?;
-        let yad = rage_rpf::rpf8::extension_id("yad", rpf.platform());
-        let entry = rpf.entries()?.iter().find(|e| e.hash == *hash && Some(e.ext_id) == yad)?;
-        rpf.read_resource(entry).ok()
-    };
-    let outside: Vec<_> = wanted.iter().filter_map(|hash| beside(hash).or_else(|| in_archive(hash))).collect();
+    let named = |hash: &u32| names.get(hash).and_then(|path| rdr2_dictionary_at(game_dir, path));
+    let in_archive = |hash: &u32| archive.as_ref().and_then(|rpf| rdr2_dictionary_in(rpf, *hash));
+    let outside: Vec<_> = wanted.iter().filter_map(|hash| named(hash).or_else(|| in_archive(hash))).collect();
     Ok(rage_formats::clip::parse_ycd_rdr2_with(&res, &outside)?)
+}
+
+/// The animation dictionary at a path, if it is there.
+fn rdr2_dictionary_at(game_dir: &std::path::Path, vpath: &str) -> Option<rage_resource::Resource> {
+    let (node, _) = rage_mods::resolve(game_dir, vpath, None).ok()?;
+    rdr2_resource(node, vpath).ok()
+}
+
+/// The animation dictionary of an archive with this name hash.
+fn rdr2_dictionary_in(rpf: &rage_rpf::Rpf8, hash: u32) -> Option<rage_resource::Resource> {
+    let yad = rage_rpf::rpf8::extension_id("yad", rpf.platform())?;
+    let entry = rpf.entries()?.iter().find(|e| (e.hash, e.ext_id) == (hash, yad))?;
+    rpf.read_resource(entry).ok()
 }
 
 /// The paths animation dictionaries of the cutscene at `vpath` can have, by the hash of their name.

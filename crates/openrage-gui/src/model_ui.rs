@@ -816,6 +816,43 @@ fn clip_facts(
 ) -> anyhow::Result<ClipFacts> {
     let dict = openrage_app::anim::load_clips(game_dir, keys.clone(), vpath)?;
     let profile = suggest::Profile::new(vpath, &dict);
+    let mut info = clip_info(game_dir, vpath, &dict, &profile);
+    if !dict.clips.is_empty() && dict.animations.is_empty() {
+        info.push(note(NO_ANIMATIONS));
+        return Ok(ClipFacts { info, models: Vec::new(), playable: false, more: false, scene: false });
+    }
+    let scene = is_rdr2_scene(game_dir, &dict);
+    info.push(note(if scene {
+        "Double-click the file to play the whole cutscene; pick a model to play its part alone."
+    } else {
+        "Pick a model to play the animation on it; double-click the file opens the first."
+    }));
+    let facts = |models, more| ClipFacts { info: info.clone(), models, playable: true, more, scene };
+    if scene {
+        // It can open at once.
+        first(facts(Vec::new(), true));
+    }
+    if is_gta6_clips(&vpath.to_ascii_lowercase()) {
+        return Ok(facts(openrage_app::gta6_models::animation_models(game_dir, vpath, &dict), false));
+    }
+    let mut models = sure_models(game_dir, keys.clone(), &profile);
+    if !models.is_empty() {
+        first(facts(models.clone(), true));
+    }
+    // (Those shown already stay where they are.)
+    let mut others = suggest_models(game_dir, keys, &profile);
+    others.retain(|m| !models.contains(m));
+    models.extend(others);
+    Ok(facts(models, false))
+}
+
+/// What the info panel says of a clip dictionary.
+fn clip_info(
+    game_dir: &Path,
+    vpath: &str,
+    dict: &rage_formats::clip::ClipDictionary,
+    profile: &suggest::Profile,
+) -> Meta {
     let mut info = vec![kv("Clips", dict.clips.len()), kv("Animations", dict.animations.len())];
     // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
     // its fitting models are the skeletons that have the bones the animations move.
@@ -826,34 +863,13 @@ fn clip_facts(
     let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
     let more = if dict.clips.len() > 12 { ", …" } else { "" };
     info.push(kv("Clips", format!("{}{more}", names.join(", "))));
-    if !dict.clips.is_empty() && dict.animations.is_empty() {
-        info.push(note(NO_ANIMATIONS));
-        return Ok(ClipFacts { info, models: Vec::new(), playable: false, more: false, scene: false });
-    }
-    let scene = openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(Game::Rdr2)
-        && !openrage_app::cutscene::rdr2_sections(dict.clips.iter().map(|c| c.name.as_str())).is_empty();
-    info.push(note(if scene {
-        "Double-click the file to play the whole cutscene; pick a model to play its part alone."
-    } else {
-        "Pick a model to play the animation on it; double-click the file opens the first."
-    }));
-    if scene {
-        // It can open at once.
-        first(ClipFacts { info: info.clone(), models: Vec::new(), playable: true, more: true, scene });
-    }
-    let models = if gta6 {
-        openrage_app::gta6_models::animation_models(game_dir, vpath, &dict)
-    } else {
-        let mut models = sure_models(game_dir, keys.clone(), &profile);
-        if !models.is_empty() {
-            first(ClipFacts { info: info.clone(), models: models.clone(), playable: true, more: true, scene });
-        }
-        // (Those shown already stay where they are.)
-        let others = suggest_models(game_dir, keys, &profile);
-        models.extend(others.into_iter().filter(|m| !models.contains(m)).collect::<Vec<_>>());
-        models
-    };
-    Ok(ClipFacts { info, models, playable: true, more: false, scene })
+    info
+}
+
+/// Whether the clips are a cutscene of RDR2, which plays as a whole.
+fn is_rdr2_scene(game_dir: &Path, dict: &rage_formats::clip::ClipDictionary) -> bool {
+    openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(Game::Rdr2)
+        && !openrage_app::cutscene::rdr2_sections(dict.clips.iter().map(|c| c.name.as_str())).is_empty()
 }
 
 /// Selecting a `.ycd` (or `.yad`, `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.

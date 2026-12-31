@@ -1001,6 +1001,18 @@ impl Known {
     fn index(&self, pointer: u64, hash: u32) -> Option<usize> {
         if pointer == 0 { self.by_hash.get(&hash).copied() } else { anim_index(&self.pointers, pointer) }
     }
+
+    /// Adds the animations of another file's dictionary that are not known yet.
+    fn add(&mut self, other: &Resource, animations: &mut Vec<Animation>) -> Result<(), ResourceError> {
+        let root = Resource::ROOT;
+        for (hash, at) in map_entries(other, other.u64(root + 0x48)?, u64::from(other.u16(root + 0x50)?))? {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_hash.entry(hash) {
+                e.insert(animations.len());
+                animations.push(read_animation_rdr2(other, at)?);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// [`parse_ycd_rdr2`] with the animation dictionaries of other files ([`outside_dictionaries_rdr2`]) that were found.
@@ -1009,13 +1021,7 @@ pub fn parse_ycd_rdr2_with(res: &Resource, outside: &[Resource]) -> Result<ClipD
     let (mut animations, pointers) = read_animations_rdr2(res)?;
     let mut known = Known { pointers, by_hash: HashMap::new() };
     for other in outside {
-        let root = Resource::ROOT;
-        for (hash, at) in map_entries(other, other.u64(root + 0x48)?, u64::from(other.u16(root + 0x50)?))? {
-            if let std::collections::hash_map::Entry::Vacant(e) = known.by_hash.entry(hash) {
-                e.insert(animations.len());
-                animations.push(read_animation_rdr2(other, at)?);
-            }
-        }
+        known.add(other, &mut animations)?;
     }
     let mut clips = Vec::new();
     for clip in map_objects(res, res.u64(Resource::ROOT + 0x48)?, res.u16(Resource::ROOT + 0x50)? as u64)? {

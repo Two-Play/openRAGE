@@ -353,75 +353,87 @@ pub struct Rdr2Scene {
     pub faces: Vec<Option<usize>>,
 }
 
+/// An object of a cutscene of RDR2, or its face, with its clip per section.
+struct Rdr2Object {
+    name: String,
+    face: bool,
+    clips: Vec<Option<usize>>,
+}
+
 /// Puts the sections of a cutscene of RDR2 one after the other. An object that a section does not have is off the
 /// stage meanwhile (an animation without tracks). `None` for a dictionary that is no cutscene.
 pub fn rdr2_scene(mut dict: ClipDictionary) -> Option<Rdr2Scene> {
     let sections = rdr2_sections(dict.clips.iter().map(|c| c.name.as_str()));
-    let lengths: Vec<f32> = sections
-        .iter()
-        .map(|s| {
-            let camera = format!("{CAMERA}{s}");
-            dict.clips.iter().find(|c| c.name.eq_ignore_ascii_case(&camera)).map_or(0.0, Clip::duration)
-        })
-        .collect();
+    let lengths: Vec<f32> = sections.iter().map(|s| section_length(&dict, s)).collect();
     let duration: f32 = lengths.iter().sum();
     if duration <= 0.0 {
         return None;
     }
-    /// An object, or its face, with its clip per section.
-    type Object = ((String, bool), Vec<Option<usize>>);
-    // In the order of the clips.
-    let mut objects: Vec<Object> = Vec::new();
-    for (i, clip) in dict.clips.iter().enumerate().filter(|(_, c)| !c.parts.is_empty()) {
-        let (key, section) = match rdr2_clip(&clip.name, &sections) {
-            Some(c) => ((c.object.clone(), c.face), c.section.to_owned()),
-            None => match clip.name.to_ascii_lowercase().strip_prefix(CAMERA) {
-                Some(section) => ((CAMERA.to_owned(), false), section.to_owned()),
-                None => continue,
-            },
-        };
-        let Some(section) = sections.iter().position(|s| *s == section) else { continue };
-        let at = objects.iter().position(|(k, _)| *k == key).unwrap_or_else(|| {
-            objects.push((key, vec![None; sections.len()]));
-            objects.len() - 1
-        });
-        objects[at].1[section] = Some(i);
-    }
+    let objects = rdr2_objects(&dict, &sections);
+    let actors: Vec<usize> = (0..objects.len()).filter(|&i| !objects[i].face && objects[i].name != CAMERA).collect();
+    let face_of = |i: &usize| objects.iter().position(|o| o.face && o.name == objects[*i].name);
+    let cutscene = Cutscene {
+        duration,
+        actors: actors.iter().map(|&i| rdr2_actor(&dict, &objects[i])).collect(),
+        ..Cutscene::default()
+    };
+    let faces = actors.iter().map(face_of).collect();
     let away = dict.animations.len();
     dict.animations.push(rage_formats::clip::Animation::empty());
-    let joined: Vec<Clip> = objects
-        .iter()
-        .map(|((object, _), clips)| {
-            let parts = clips
-                .iter()
-                .zip(&lengths)
-                .flat_map(|(clip, length)| in_section(clip.map_or(&[][..], |c| &dict.clips[c].parts), *length, away));
-            Clip { name: object.clone(), parts: parts.collect(), sequential: true }
-        })
-        .collect();
-    let mut scene = Rdr2Scene {
-        cutscene: Cutscene { duration, ..Cutscene::default() },
-        clips: Vec::new(),
-        faces: Vec::new(),
-        dict: ClipDictionary::default(),
-    };
-    for (i, ((object, face), clips)) in objects.iter().enumerate() {
-        if *face || object == CAMERA {
-            continue;
-        }
-        let parts = clips.iter().flatten().flat_map(|c| &dict.clips[*c].parts);
-        let body = parts.filter_map(|p| dict.animations.get(p.animation)).any(crate::suggest::moves_rdr2_body);
-        scene.cutscene.actors.push(Actor {
-            kind: if body { Kind::Ped } else { Kind::Prop },
-            name: object.split('^').next().unwrap_or(object).to_owned(),
-            object_type: String::new(),
-            type_file: None,
+    let clips = objects.iter().map(|o| joined(&dict, o, &lengths, away)).collect();
+    dict.clips = clips;
+    Some(Rdr2Scene { dict, cutscene, clips: actors.into_iter().map(Some).collect(), faces })
+}
+
+/// How long the camera shows a section.
+fn section_length(dict: &ClipDictionary, section: &str) -> f32 {
+    let camera = format!("{CAMERA}{section}");
+    dict.clips.iter().find(|c| c.name.eq_ignore_ascii_case(&camera)).map_or(0.0, Clip::duration)
+}
+
+/// The objects the clips move, the camera too, in the order of the clips.
+fn rdr2_objects(dict: &ClipDictionary, sections: &[String]) -> Vec<Rdr2Object> {
+    let mut out: Vec<Rdr2Object> = Vec::new();
+    for (i, clip) in dict.clips.iter().enumerate().filter(|(_, c)| !c.parts.is_empty()) {
+        let Some((name, face, section)) = object_of(&clip.name, sections) else { continue };
+        let at = out.iter().position(|o| o.name == name && o.face == face).unwrap_or_else(|| {
+            out.push(Rdr2Object { name, face, clips: vec![None; sections.len()] });
+            out.len() - 1
         });
-        scene.clips.push(Some(i));
-        scene.faces.push(objects.iter().position(|((o, f), _)| o == object && *f));
+        out[at].clips[section] = Some(i);
     }
-    scene.dict = ClipDictionary { clips: joined, animations: dict.animations };
-    Some(scene)
+    out
+}
+
+/// What a clip moves: the object, whether it is its face, and which of the sections it is of.
+fn object_of(clip: &str, sections: &[String]) -> Option<(String, bool, usize)> {
+    let place = |section: &str| sections.iter().position(|s| s == section);
+    if let Some(section) = clip.to_ascii_lowercase().strip_prefix(CAMERA) {
+        return Some((CAMERA.to_owned(), false, place(section)?));
+    }
+    let clip = rdr2_clip(clip, sections)?;
+    let section = place(clip.section)?;
+    Some((clip.object, clip.face, section))
+}
+
+/// The clips of an object one after the other, as long as the sections.
+fn joined(dict: &ClipDictionary, object: &Rdr2Object, lengths: &[f32], away: usize) -> Clip {
+    let parts = object.clips.iter().zip(lengths).flat_map(|(clip, length)| {
+        let parts = clip.map_or(&[][..], |c| &dict.clips[c].parts);
+        in_section(parts, *length, away)
+    });
+    Clip { name: object.name.clone(), parts: parts.collect(), sequential: true }
+}
+
+fn rdr2_actor(dict: &ClipDictionary, object: &Rdr2Object) -> Actor {
+    let parts = object.clips.iter().flatten().flat_map(|c| &dict.clips[*c].parts);
+    let body = parts.filter_map(|p| dict.animations.get(p.animation)).any(crate::suggest::moves_rdr2_body);
+    Actor {
+        kind: if body { Kind::Ped } else { Kind::Prop },
+        name: object.name.split('^').next().unwrap_or(&object.name).to_owned(),
+        object_type: String::new(),
+        type_file: None,
+    }
 }
 
 /// The parts of a clip as long as its section: cut off, or followed by one with the animation `away`.
