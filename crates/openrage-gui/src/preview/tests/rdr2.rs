@@ -120,6 +120,8 @@ fn files_with_a_shape_are_shown_as_models() {
         let it = Item { kind: ItemKind::Resource, ..browser::dir_item(name.into()) };
         matches!(special_preview(&it, source), Some(SpecialPreview::Model))
     };
+    let clips = Item { kind: ItemKind::Resource, ..browser::dir_item("a.yad".into()) };
+    assert!(matches!(special_preview(&clips, Some(&source)), Some(SpecialPreview::ClipDictionary)));
     for name in ["a.ydr", "a.ypt", "a.ynv", "a.yvr", "a.ywr"] {
         assert!(special(name, Some(&source)), "{name}");
     }
@@ -142,7 +144,7 @@ fn every_type_with_an_xml_form_is_converted_in_the_archive() {
     use openrage_app::formats::{Preview, TABLE};
     let shown = TABLE.iter().filter(|r| r.games.has(Game::Rdr2) && r.preview == Preview::Xml);
     let extensions: Vec<&str> = shown.flat_map(|r| r.extensions).copied().collect();
-    assert!(extensions.len() > 8 && ["pso", "yas", "yad"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
+    assert!(extensions.len() > 8 && ["pso", "yas", "ytyp"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
     for extension in extensions {
         let plain = PLAIN.contains(&extension);
         let file = if plain { pso() } else { dictionary_file(&["one"]) };

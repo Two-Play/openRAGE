@@ -27,6 +27,22 @@ fn a_loose_file_is_no_clip_dictionary_inside_an_archive() {
 }
 
 #[test]
+fn a_dictionary_of_rdr2_beside_the_archives_is_read() {
+    use rage_resource::builder::{Builder, Segment};
+    let dir = sandbox();
+    // An animation dictionary (version 35) without animations.
+    let mut b = Builder::new();
+    let root = b.add(Segment::System, vec![0; 0x60]);
+    b.add_pages_info(root, 8);
+    let file = rage_rpf::rpf8::stream_file(&b.build_one_page(35).unwrap(), true).unwrap();
+    std::fs::write(dir.join("walk.yad"), &file).unwrap();
+    assert_eq!(load_clips(&dir, None, "walk.yad").expect("read").clips.len(), 0);
+    std::fs::write(dir.join("walk.yad"), &file[..file.len() / 2]).unwrap();
+    assert!(load_clips(&dir, None, "walk.yad").is_err(), "cut off");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_folder_is_no_clip_dictionary_either() {
     let dir = sandbox();
     std::fs::create_dir_all(dir.join("clips")).unwrap();

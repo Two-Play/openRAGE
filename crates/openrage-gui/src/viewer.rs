@@ -1095,7 +1095,7 @@ fn anim_search_rows(win: &ViewerWindow, state: &SharedState, text: &str) {
     // A full path (from "Copy path") opens directly: RDR2 has no search index.
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
-    let found = if text.contains('/') && (lower.ends_with(".ycd") || crate::model_ui::is_gta6_clips(&lower)) {
+    let found = if text.contains('/') && crate::model_ui::is_clip_file(&lower) {
         vec![text.to_owned()]
     } else {
         let gta6 = crate::current_game(&["gta6"]) == Some(openrage_app::batch::Game::Gta6);

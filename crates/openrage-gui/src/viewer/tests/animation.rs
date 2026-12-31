@@ -66,8 +66,10 @@ fn a_full_path_to_a_clip_dictionary_is_opened_without_a_search() {
     let row = h.win.get_anim_results().row_data(0).unwrap();
     assert_eq!((row.name.as_str(), row.info.as_str()), ("Move.YCD", "dlc/anims"));
     assert_eq!(h.win.get_anim_status().as_str(), "");
-    h.win.invoke_anim_search("x/clips.#cd".into());
-    assert_eq!(h.state.borrow().results, ["x/clips.#cd"]);
+    for path in ["x/clips.#cd", "x/anims.yad"] {
+        h.win.invoke_anim_search(path.into());
+        assert_eq!(h.state.borrow().results, [path]);
+    }
 }
 
 #[test]

@@ -424,7 +424,12 @@ pub static TABLE: &[Row] = &[
         .import(&[Text])
         .limit("A new animation needs the tracks of one that is there."),
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
-    row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
+    row(RDR2, &["yad"], &ANIMATIONS)
+        .shown(Preview::Animations)
+        .edit(Edit::Xml)
+        .export(&[Xml])
+        .import(&[Xml])
+        .limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS)
         .shown(Preview::Animations)
         .edit(Edit::Xml)
