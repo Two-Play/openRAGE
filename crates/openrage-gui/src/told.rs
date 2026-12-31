@@ -7,8 +7,10 @@
 //! as it is.
 
 use crate::file_types::text;
-use sentences::{AROUND, CHANGES, MESSAGES};
+use messages::MESSAGES;
+use sentences::{AROUND, CHANGES};
 
+mod messages;
 mod sentences;
 
 /// `message` in the window's language.

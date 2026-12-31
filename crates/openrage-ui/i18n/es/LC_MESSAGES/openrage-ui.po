@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-31 00:51+0000\n"
+"POT-Creation-Date: 2026-12-31 01:38+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: Spanish\n"
@@ -10391,6 +10391,94 @@ msgstr "no es texto UTF-8"
 #: crates/openrage-ui/ui/components/file_texts.slint:1081
 msgid "{} is in no file of the game."
 msgstr "{} no está en ningún archivo del juego."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1082
+msgid "{} is not there any more."
+msgstr "{} ya no está ahí."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1083
+msgid "two of the copied items are called {}; paste them one after the other."
+msgstr "Dos de los elementos copiados se llaman {}; pégalos uno tras otro."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1084
+msgid ""
+"{} is in the game folder and in the overlay folder; move what is in it "
+"instead."
+msgstr ""
+"{} está en la carpeta del juego y en la carpeta de mods; mueve su contenido "
+"en su lugar."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1085
+msgid "{} is there already."
+msgstr "{} ya existe ahí."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1086
+msgid "{} not found."
+msgstr "No se encontró {}."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1087
+msgid "{} cannot be read."
+msgstr "No se puede leer {}."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1088
+msgid ""
+"this archive cannot hold empty folders (its folders are only parts of the "
+"files' names)."
+msgstr ""
+"Este archivo no puede contener carpetas vacías (sus carpetas son solo partes "
+"de los nombres de los archivos)."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1089
+msgid "more than {} GB cannot be put into an archive at once."
+msgstr "No se pueden meter más de {} GB a la vez en un archivo."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1090
+msgid ""
+"{}: the name of this file is not known, so it can only be copied into a "
+"folder on disk."
+msgstr ""
+"{}: no se conoce el nombre de este archivo, así que solo se puede copiar a "
+"una carpeta del disco."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1091
+msgid "{} is not in an archive."
+msgstr "{} no está en un archivo."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1092
+msgid "{}: scripts of one edition of GTA V do not run in the other."
+msgstr "{}: los scripts de una edición de GTA V no funcionan en la otra."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1093
+msgid ""
+"GTA VI: the game folder is never changed; copy the files into the mods "
+"folder."
+msgstr ""
+"GTA VI: la carpeta del juego nunca se modifica; copia los archivos a la "
+"carpeta de mods."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1094
+msgid ""
+"{} is one of the game's own files and would replace another one: copy it "
+"instead."
+msgstr ""
+"{} es un archivo del propio juego y reemplazaría a otro: cópialo en su lugar."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1095
+msgid "{} is a file of {}, which {} cannot read."
+msgstr "{} es un archivo de {}, que {} no puede leer."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1096
+msgid "{} is a file of GTA V {}, which GTA V {} cannot read as it is."
+msgstr ""
+"{} es un archivo de GTA V {}, que GTA V {} no puede leer tal como está."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1097
+msgid "{}: its folder is a file."
+msgstr "{}: su carpeta es un archivo."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:1098
+msgid "the archive's entry table is not readable."
+msgstr "La tabla de entradas del archivo no se puede leer."
 
 #: crates/openrage-ui/ui/components/labels.slint:81
 msgid "Copy “{}”"

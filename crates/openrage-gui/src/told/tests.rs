@@ -56,9 +56,9 @@ fn known(message: &str) -> bool {
     }
 }
 
-/// The program's own code by file, long texts joined to one line.
-fn sources() -> Vec<(String, String)> {
-    let mut dirs = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+/// The program's own code by file below `dir` (from this crate), long texts joined to one line.
+fn sources(dir: &str) -> Vec<(String, String)> {
+    let mut dirs = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(dir)];
     let mut found = Vec::new();
     while let Some(dir) = dirs.pop() {
         for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
@@ -80,33 +80,25 @@ fn sources() -> Vec<(String, String)> {
 /// right after a word or another value may be empty.
 fn literal(code: &str) -> Option<String> {
     let code = code.strip_prefix("format!(").unwrap_or(code).strip_prefix('"')?;
-    let mut text = String::new();
-    let (mut chars, mut value) = (code.chars(), false);
-    loop {
-        match chars.next()? {
-            '"' => return Some(text),
-            '\\' => text.push(match chars.next()? {
-                'n' => '\n',
-                c => c,
-            }),
-            '{' => value = true,
-            '}' => {
-                value = false;
-                if !text.ends_with(char::is_alphanumeric) {
-                    text.push('7');
-                }
-            }
-            c if !value => text.push(c),
-            _ => {}
+    let quote = "\u{1}";
+    let code = code.replace("\\\"", quote);
+    let text = code.split_once('"')?.0.replace(quote, "\"").replace("\\n", "\n");
+    let mut parts = text.split('{');
+    let mut said = parts.next()?.to_owned();
+    for part in parts {
+        if !said.ends_with(char::is_alphanumeric) {
+            said.push('7');
         }
+        said.push_str(part.split_once('}')?.1);
     }
+    Some(said)
 }
 
 #[test]
 fn every_message_the_window_shows_can_be_said_in_its_language() {
     let mut seen = 0;
     let mut unknown = Vec::new();
-    for (file, code) in sources() {
+    for (file, code) in sources("src") {
         for call in ["told(", "show_error(ui, ", "show_error(&ui, ", "show_warning(ui, ", "show_warning(&ui, "] {
             for message in code.split(call).skip(1).filter_map(literal) {
                 seen += 1;
@@ -121,4 +113,20 @@ fn every_message_the_window_shows_can_be_said_in_its_language() {
     }
     assert!(seen > 150, "the search finds the messages: {seen}");
     assert!(unknown.is_empty(), "not in the lists of sentences: {unknown:#?}");
+}
+
+#[test]
+fn every_reason_against_a_paste_can_be_said_in_the_windows_language() {
+    let mut seen = 0;
+    for (file, code) in sources("../openrage-app/src/mods") {
+        if !file.contains("/transfer") {
+            continue;
+        }
+        for reason in ["bail!(", "Some("].iter().flat_map(|call| code.split(call).skip(1)).filter_map(literal) {
+            // (The dialog ends it like a sentence; "7: 7" passes on another reason.)
+            seen += 1;
+            assert!(reason == "7: 7" || known(&format!("{reason}.")), "{file}: {reason}");
+        }
+    }
+    assert!(seen > 15, "the search finds the reasons: {seen}");
 }
