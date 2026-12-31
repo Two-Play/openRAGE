@@ -577,6 +577,19 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
     true
 }
 
+/// Whether the 3D view gets something of a file with a way or a navigation mesh, if it is one.
+fn check_route(name: &str, res: &rage_resource::Resource) -> Result<()> {
+    use rage_formats::paths;
+    if !paths::is_path_file(name) || openrage_app::models::is_unread_in_rdr2(name) {
+        return Ok(());
+    }
+    let (shape, stats) = paths::parse(res, name.rsplit('.').next().unwrap_or_default())?;
+    let shown = stats.points + stats.polygons > 0;
+    anyhow::ensure!(shown != shape.meshes.is_empty(), "nothing is shown of it");
+    anyhow::ensure!(stats.skipped == 0, "{} points are out of the map", stats.skipped);
+    Ok(())
+}
+
 /// A resource with an XML form: written anew from it, unchanged and edited.
 fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
@@ -588,6 +601,7 @@ fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     let file =
         if plain { rpf.read(e).map(|data| rage_formats::forms::plain_file(&data)) } else { rpf.read_resource(e) };
     let check = file.map_err(anyhow::Error::from).and_then(|res| {
+        check_route(&name, &res)?;
         Ok(match kind {
             Some(kind) => openrage_app::forms::check(kind, &res, true)?,
             None => rage_formats::ynv::check(&res)?,

@@ -2511,10 +2511,10 @@ fn rdr2_livery_folder(rpf: &Arc<rage_rpf::Rpf8>, full: &str) -> crate::palette::
 }
 
 /// The files of Red Dead Redemption 2 whose models are read.
-const RDR2_MODELS: [&str; 4] = [".ydr", ".ydd", ".yft", ".ybn"];
+const RDR2_MODELS: [&str; 6] = [".ydr", ".ydd", ".yft", ".ybn", ".yvr", ".ywr"];
 
-/// Whether a file is shown in 3D in other games but not read in Red Dead Redemption 2: navigation meshes and
-/// waypoints. Particles are not among them: what they are made of is listed.
+/// Whether a file is shown in 3D in other games but not read in Red Dead Redemption 2: navigation meshes.
+/// Particles are not among them: what they are made of is listed.
 pub fn is_unread_in_rdr2(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     is_model(name) && !lower.ends_with(".ypt") && !RDR2_MODELS.iter().any(|ext| lower.ends_with(ext))
@@ -2574,8 +2574,11 @@ fn rdr2_drawables(
         Vec::new()
     } else if lower.ends_with(".ybn") {
         vec![(stem.to_owned(), rage_formats::ybn::parse_rdr2(res)?.0)]
+    } else if let Some(ext @ ("yvr" | "ywr")) = lower.rsplit('.').next() {
+        // (The records have the layout of GTA V's.)
+        vec![(stem.to_owned(), rage_formats::paths::parse(res, ext)?.0)]
     } else {
-        bail!("{name}: only .ydr, .ydd, .yft and .ybn models of Red Dead Redemption 2 can be shown so far");
+        bail!("{name}: this is no model of Red Dead Redemption 2 that can be shown");
     })
 }
 
@@ -3369,6 +3372,23 @@ mod tests {
         // Head, pelvis, and the hair bone falls back to the head.
         assert_eq!(mesh.bone_indices[0], [2, 1, 2, 2]);
         assert!(mesh.bone_tags.is_empty());
+    }
+
+    #[test]
+    fn rdr2_records_are_shown_as_their_route() {
+        use crate::forms::{resource, tests::empty_routes};
+        use rage_formats::forms::Kind;
+        let [_, empty] = empty_routes();
+        let points = "<Point x=\"1\" y=\"2\" z=\"3\" heading=\"0\" speed=\"0\" flags=\"0\" sides=\"9 9\" extra=\"0\" />\
+                      <Point x=\"41\" y=\"2\" z=\"3\" heading=\"0\" speed=\"0\" flags=\"0\" sides=\"9 9\" extra=\"0\" />";
+        let xml = format!("<Waypoints>{points}</Waypoints>");
+        let file = crate::forms::from_xml(Kind::Waypoints, &empty, &xml).unwrap().unwrap();
+        let res = resource(&file).unwrap();
+        let shown = rdr2_drawables(&res, "a.ywr", "a.ywr", "a").unwrap();
+        let [(name, route)] = shown.as_slice() else { panic!("one drawable") };
+        assert_eq!(name, "a");
+        assert!(route.bounds_min[0] <= 1.0 && route.bounds_max[0] >= 41.0 && !route.meshes.is_empty());
+        assert!(rdr2_drawables(&res, "a.ymt", "a.ymt", "a").is_err());
     }
 
     #[test]

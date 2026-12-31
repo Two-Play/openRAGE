@@ -357,10 +357,8 @@ pub static TABLE: &[Row] = &[
     row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
-    row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
-    row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
+    row(NEWER, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(NEWER, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
     row(NEWER, &["ymap"], &MAP).as_xml(),

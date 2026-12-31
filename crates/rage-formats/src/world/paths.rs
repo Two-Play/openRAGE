@@ -1,5 +1,5 @@
 //! Paths as display meshes: path nodes (`.ynd`), vehicle recordings (`.yvr`)
-//! and waypoint recordings (`.ywr`).
+//! and waypoint recordings (`.ywr`), the last two also of Red Dead Redemption 2.
 //!
 //! * `.ynd` (`CPathRegionData`): nodes `0x10` (count u32 `0x18`, vehicle nodes
 //!   first, their count `0x1C`), links `0x28` (count `0x30`). A node (40 bytes)

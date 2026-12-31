@@ -250,8 +250,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | list of contents | text | its parts | text | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
 | `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
-| `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |
-| `.ywr` | Waypoint recording | XML | XML | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ytyp` | Object types | XML | XML | as XML | XML | full |  |
 | `.ych` | Occlusion data | XML | XML | as XML | XML | full |  |
