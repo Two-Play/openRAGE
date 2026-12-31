@@ -37,7 +37,7 @@ pub(super) fn convert(
         Format::Png => convert_textures(ctx, TextureFormat::Png, path, vpath),
         Format::Dds => convert_textures(ctx, TextureFormat::Dds, path, vpath),
         Format::Gltf => done(convert_model(ctx, path, vpath)),
-        Format::Obj if ctx.game == Game::Gta6 => done(convert_gta6_obj(path, vpath)),
+        Format::Obj if crate::gta6::geometry::is_model(vpath) => done(convert_gta6_obj(path, vpath)),
         Format::Obj => convert_obj(ctx, path, vpath, left_out),
         Format::OpenFormats => done(convert_openformats(ctx, path)),
         Format::Wav if ctx.game == Game::Gta4 => convert_gta4_sounds(path),

@@ -380,6 +380,9 @@ fn the_reason_fits_the_file() {
     assert_eq!((kinds("a.sps")[0], kinds("a.bik")[0]), (kinds("a.sps")[1], kinds("a.bik")[1]));
     let shapes = "New shapes cannot be written into the collision dictionaries of this game";
     assert_eq!([Gltf, Obj].map(|f| why(gta5, "a.ybd", &[Xml], f)), [Some((true, shapes)); 2]);
+    let back = "Collisions of this game are changed as XML, which keeps their bounds, materials and flags; the other formats \
+                have only the triangles";
+    assert_eq!([Gltf, Obj].map(|f| why(Game::Gta6, "a.#bn", &[Xml], f)), [Some((true, back)); 2]);
     let plain = "The file is text already: edit it, or extract it as it is";
     assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
     assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");

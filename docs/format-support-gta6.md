@@ -204,7 +204,7 @@ game.**
 | Export | Why there is no way back |
 | --- | --- |
 | Models as glTF (`.glb`) | made for other programs: materials and textures are resolved, and the vertices are not in the file's order. Use OBJ |
-| Collisions in a glTF, navigation meshes (in a glTF or picture of the map) | the way back of a collision is its XML; most fields of `#nv` are not read |
+| Collisions in a glTF or OBJ, navigation meshes (in a glTF or picture of the map) | the way back of a collision is its XML; most fields of `#nv` are not read |
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
