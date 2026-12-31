@@ -3479,7 +3479,8 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/modhub.slint:171
 msgid ""
-"Use this to share what you changed: it packs your changes into one .oiv file."
+"Use this to share what you changed: it packs your changes into one .oiv "
+"file. For GTA V and GTA IV."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/modhub.slint:180
@@ -3543,134 +3544,140 @@ msgstr ""
 msgid "Plugins"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:73
-#: crates/openrage-ui/ui/windows/oiv_create.slint:73
+#: crates/openrage-ui/ui/windows/oiv_create.slint:75
+#: crates/openrage-ui/ui/windows/oiv_create.slint:75
 msgid "Create OIV package"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:102
+#: crates/openrage-ui/ui/windows/oiv_create.slint:104
 msgid "new file"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:102
+#: crates/openrage-ui/ui/windows/oiv_create.slint:104
 msgid "replaced"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:102
+#: crates/openrage-ui/ui/windows/oiv_create.slint:104
 msgid "identical copy"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:103
+#: crates/openrage-ui/ui/windows/oiv_create.slint:105
 msgid "added"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:103
+#: crates/openrage-ui/ui/windows/oiv_create.slint:105
 msgid "removed"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:103
+#: crates/openrage-ui/ui/windows/oiv_create.slint:105
 msgid "modified"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:116
-#: crates/openrage-ui/ui/windows/oiv_create.slint:116
+#: crates/openrage-ui/ui/windows/oiv_create.slint:118
+#: crates/openrage-ui/ui/windows/oiv_create.slint:118
 msgid "Source"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:120
-#: crates/openrage-ui/ui/windows/oiv_create.slint:120
+#: crates/openrage-ui/ui/windows/oiv_create.slint:122
+#: crates/openrage-ui/ui/windows/oiv_create.slint:122
 msgid "Changes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:124
-#: crates/openrage-ui/ui/windows/oiv_create.slint:124
-#: crates/openrage-ui/ui/windows/oiv_create.slint:124
+#: crates/openrage-ui/ui/windows/oiv_create.slint:126
+#: crates/openrage-ui/ui/windows/oiv_create.slint:126
+#: crates/openrage-ui/ui/windows/oiv_create.slint:126
 msgid "Details"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:139
+#: crates/openrage-ui/ui/windows/oiv_create.slint:141
 msgid ""
 "An OpenIV package (.oiv) carries changed and new game files together with "
 "installation instructions, so others can install them with OpenIV or "
 "OpenRAGE."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:144
-msgid "What goes into the package?"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/oiv_create.slint:149
-msgid "My changes in the {} folder"
+#: crates/openrage-ui/ui/windows/oiv_create.slint:146
+msgid ""
+"Packages are only for GTA V and GTA IV, so your changes to {} cannot go into "
+"one. Here you can only pack a folder laid out like one of those two games."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_create.slint:151
+msgid "What goes into the package?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/oiv_create.slint:156
+msgid "My changes in the {} folder"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/oiv_create.slint:158
 msgid ""
 "Compares the {} folder with the game and lets you choose which changes go "
 "into the package."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:152
+#: crates/openrage-ui/ui/windows/oiv_create.slint:159
 msgid "Only when GTA V or GTA IV is open in OpenRAGE."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:158
+#: crates/openrage-ui/ui/windows/oiv_create.slint:165
 msgid "A folder laid out like the game"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:159
+#: crates/openrage-ui/ui/windows/oiv_create.slint:166
 msgid ""
 "Every file goes to the same place in the game: update/update.rpf/common/data/"
 "x.meta goes into common/data of update.rpf. Folders named *.rpf (GTA IV: "
 "also *.img) stand for archives."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:180
+#: crates/openrage-ui/ui/windows/oiv_create.slint:187
 msgid "For OpenIV from before GTA V (package format 1.1)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:203
+#: crates/openrage-ui/ui/windows/oiv_create.slint:210
 msgid "Comparing {}/{}: {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:204
+#: crates/openrage-ui/ui/windows/oiv_create.slint:211
 msgid "Comparing the {} folder with the game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:216
+#: crates/openrage-ui/ui/windows/oiv_create.slint:223
 msgid "The {} folder has no changes that a package could carry."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:224
+#: crates/openrage-ui/ui/windows/oiv_create.slint:231
 msgid "{} of {} changes chosen"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:234
+#: crates/openrage-ui/ui/windows/oiv_create.slint:241
 msgid "None"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:303
+#: crates/openrage-ui/ui/windows/oiv_create.slint:310
 msgid "OpenRAGE makes this package:"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:323
-#: crates/openrage-ui/ui/windows/oiv_create.slint:323
-#: crates/openrage-ui/ui/windows/oiv_create.slint:323
+#: crates/openrage-ui/ui/windows/oiv_create.slint:330
+#: crates/openrage-ui/ui/windows/oiv_create.slint:330
+#: crates/openrage-ui/ui/windows/oiv_create.slint:330
 msgid "Author"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:338
+#: crates/openrage-ui/ui/windows/oiv_create.slint:345
 msgid "package format 1.1"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:350
+#: crates/openrage-ui/ui/windows/oiv_create.slint:357
 msgid "Putting the package together…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:352
+#: crates/openrage-ui/ui/windows/oiv_create.slint:359
 msgid "{} change(s) from the {} folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/oiv_create.slint:395
+#: crates/openrage-ui/ui/windows/oiv_create.slint:402
 msgid "Save package… asks where to save the .oiv file."
 msgstr ""
 
