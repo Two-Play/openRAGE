@@ -2510,16 +2510,6 @@ fn rdr2_livery_folder(rpf: &Arc<rage_rpf::Rpf8>, full: &str) -> crate::palette::
     })
 }
 
-/// The files of Red Dead Redemption 2 whose models are read.
-const RDR2_MODELS: [&str; 6] = [".ydr", ".ydd", ".yft", ".ybn", ".yvr", ".ywr"];
-
-/// Whether a file is shown in 3D in other games but not read in Red Dead Redemption 2: navigation meshes.
-/// Particles are not among them: what they are made of is listed.
-pub fn is_unread_in_rdr2(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    is_model(name) && !lower.ends_with(".ypt") && !RDR2_MODELS.iter().any(|ext| lower.ends_with(ext))
-}
-
 /// What a model file itself holds, under the names the viewer has for them: its drawables, and where they
 /// stand (those of a dictionary all at the origin). `ext` is the file's, in small letters.
 pub(crate) fn own_parts(res: &rage_resource::Resource, stem: &str, ext: &str) -> Result<Assembled> {
@@ -2574,8 +2564,8 @@ fn rdr2_drawables(
         Vec::new()
     } else if lower.ends_with(".ybn") {
         vec![(stem.to_owned(), rage_formats::ybn::parse_rdr2(res)?.0)]
-    } else if let Some(ext @ ("yvr" | "ywr")) = lower.rsplit('.').next() {
-        // (The records have the layout of GTA V's.)
+    } else if let Some(ext @ ("ynv" | "yvr" | "ywr")) = lower.rsplit('.').next() {
+        // (The records have the layout of GTA V's; of a navigation mesh the polygons are longer.)
         vec![(stem.to_owned(), rage_formats::paths::parse(res, ext)?.0)]
     } else {
         bail!("{name}: this is no model of Red Dead Redemption 2 that can be shown");

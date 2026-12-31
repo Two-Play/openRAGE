@@ -350,7 +350,11 @@ pub static TABLE: &[Row] = &[
         .edit(Edit::Xml)
         .import(&[Xml])
         .limit("Values can be changed as XML; polygons cannot be added or removed, as other meshes number them."),
-    row(RDR2, &["ynv"], &NAV_MESH).as_xml().limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
+    row(RDR2, &["ynv"], &NAV_MESH)
+        .model(&[Xml, Gltf])
+        .edit(Edit::Xml)
+        .import(&[Xml])
+        .limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),

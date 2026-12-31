@@ -50,7 +50,7 @@ disk.
 | Move networks `.mrf` | yes, as XML: GUI, CLI (`text`, `xml`); nine files (five names) that are not fully understood are refused | yes: weights, rates, durations, conditions, names of clips (GUI Edit as XML, CLI `xml --set`); nodes and links stay | XML (GUI Import XML…, CLI) | no |
 | Parametrised motions `.ypm` | as files only: a graph of calculation nodes of ten types, whose fields are not understood | no | the whole file | no |
 | Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
-| Navigation meshes `.ynv` | yes, as XML: GUI, CLI (`text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
+| Navigation meshes `.ynv` | yes, in 3D (water in its own colour; what the other flags of a polygon mean is not known) and as XML: GUI, CLI (`model`, `text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`); only in the game's own files, [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | effects, rules and keyframes: GUI, CLI `particles`, `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and copies of effects (GUI, also inside archives, there only in the game's own files); also names and behaviours, on loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |

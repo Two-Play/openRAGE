@@ -145,14 +145,13 @@ fn models_are_exported_and_replaced_where_the_converters_say() {
         |game, name| gta6_model(game, name) || obj::replace::can_replace(name),
     );
     agree("glTF import", |_, r| r.imports.contains(&Format::Gltf), |_, name| obj::replace::can_replace(name));
-    let shown = |game, name: &str| models::is_model(name) && !(game == Game::Rdr2 && models::is_unread_in_rdr2(name));
     // (Red Dead Redemption 2's particles are listed, not drawn.)
     let listed = |game, name: &str| game == Game::Rdr2 && textures_only(name);
-    agree("3D view", |_, r| r.preview == Preview::Model, |game, name| shown(game, name) && !listed(game, name));
+    agree("3D view", |_, r| r.preview == Preview::Model, |game, name| models::is_model(name) && !listed(game, name));
     agree(
         "glTF export",
         |_, r| r.exports.contains(&Format::Gltf),
-        |game, name| shown(game, name) && !listed(game, name) && models::gta6_bvh_model(name).is_none(),
+        |game, name| models::is_model(name) && !listed(game, name) && models::gta6_bvh_model(name).is_none(),
     );
 }
 

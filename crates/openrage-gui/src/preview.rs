@@ -127,7 +127,7 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
         start_hit_preview(ui, sel, info);
         return;
     }
-    if let Some(special) = special_preview_of(&sel.item, sel.source.as_ref()) {
+    if let Some(special) = special_preview(&sel.item, sel.source.as_ref()) {
         show_special_preview(ui, special, sel.vpath, info, sel.generation);
         return;
     }
@@ -353,15 +353,6 @@ fn file_preview(name: &str, source: Option<&PreviewSource>) -> Option<SpecialPre
     }
 }
 
-/// [`special_preview`], but not as a model for a file of RDR2 whose models are not read. Told by where the file
-/// is: a worker thread does not know the game on show.
-fn special_preview_of(item: &Item, source: Option<&PreviewSource>) -> Option<SpecialPreview> {
-    let unread = matches!(source, Some(PreviewSource::Rpf8(..)))
-        && item.kind == ItemKind::Resource
-        && openrage_app::models::is_unread_in_rdr2(&item.name);
-    special_preview(item, source).filter(|special| !(unread && matches!(special, SpecialPreview::Model)))
-}
-
 fn special_preview(item: &Item, source: Option<&PreviewSource>) -> Option<SpecialPreview> {
     let removed = item.mark == Some(Mark::Removed);
     if is_clip_dictionary(item) && !removed {
@@ -511,7 +502,7 @@ fn run_hit_job(job: PreviewJob, hit: HitJob) {
     let item = hit.panel_item(found.item);
     let info = selection_info(&item, false);
     let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
-    if let Some(special) = special_preview_of(&item, Some(&found.source)) {
+    if let Some(special) = special_preview(&item, Some(&found.source)) {
         let PreviewJob { delivery, vpath, .. } = job;
         let generation = delivery.generation;
         delivery.post(move |ui| {
@@ -1354,7 +1345,7 @@ pub(crate) fn probe(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -
         return ("archive", String::new());
     }
     let error = |e: anyhow::Error| ("error", format!("{e:#}"));
-    match special_preview_of(&item, source.as_ref()) {
+    match special_preview(&item, source.as_ref()) {
         Some(SpecialPreview::Model) => {
             let model = openrage_app::models::load(game_dir, keys.clone(), vpath);
             let rows = if browser::is_particles(vpath) { particle_rows(game_dir, keys, vpath) } else { Meta::new() };
