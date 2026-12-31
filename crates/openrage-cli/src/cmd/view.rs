@@ -964,6 +964,12 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
     if openrage_app::gta6::install::is_gta6(game_dir) {
         return gta6_text(game_dir, path, out);
     }
+    if openrage_app::textures::is_particles(path) {
+        let kind = openrage_app::textfile::TextFile::in_game(openrage_app::batch::game_of(game_dir), path)
+            .context("only the particle files of Red Dead Redemption 2 have a text form")?;
+        let text = kind.to_text(Some(game_dir), path, &openrage_app::rdr2::metadata::file(game_dir, path)?)?;
+        return write_or_print(out, &text, text.lines().count(), "lines");
+    }
     if let Some(form) = openrage_app::gta4::TextForm::of(path) {
         let data = read_text_source(game_dir, path, keys)?;
         if form == openrage_app::gta4::TextForm::AudioConfig && rage_formats::audio::rel::Rel::parse(&data).is_ok() {

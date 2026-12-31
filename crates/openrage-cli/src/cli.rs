@@ -479,7 +479,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl, also GTA V) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl, also GTA V) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, particles of RDR2 (.ypt), or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,

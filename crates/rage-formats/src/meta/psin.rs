@@ -392,7 +392,10 @@ impl Psin<'_> {
         }
         match self.pointer(at) {
             Some((_, target, end)) => match self.string_at(target, end) {
-                Some(text) => w.string(level, name, &text),
+                Some(text) => {
+                    w.mark(level, Part::Text, Code::Apart, || vec![target as u64]);
+                    w.string(level, name, &text);
+                }
                 None => w.error(level, format!("{name}: a string without an end")),
             },
             None => w.empty(level, name),
@@ -869,7 +872,9 @@ mod tests {
         assert_eq!(changes[2].path, "hash_0000AA01/hash_00000055/Item[1]");
         assert_eq!(parse(&new).unwrap().to_xml().0, edited);
 
-        for (from, to) in [("hello", "hullo"), ("\"-5\"", "\"x\""), ("\"hash_0000BEEF\"", "\"hash_0000BEE0\"")] {
+        let refused = edit_xml(&data, &xml.replace("hello", "hullo")).unwrap_err().to_string();
+        assert!(refused.contains("this text is stored outside its record"), "{refused}");
+        for (from, to) in [("\"-5\"", "\"x\""), ("\"hash_0000BEEF\"", "\"hash_0000BEE0\"")] {
             assert!(edit_xml(&data, &xml.replace(from, to)).is_err(), "{to}");
         }
     }

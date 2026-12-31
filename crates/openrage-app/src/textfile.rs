@@ -4,8 +4,10 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use rage_core::game::Game;
+use rage_formats::{ypt_model, ypt_script};
+use rage_resource::Resource;
 
 use crate::gta4::TextForm;
 use crate::gta6::forms::Form as Form6;
@@ -18,6 +20,8 @@ pub enum TextFile {
     Form(TextForm),
     /// A file of GTA VI.
     Gta6(Form6),
+    /// The particle effects of Red Dead Redemption 2 (`.ypt`, [`rage_formats::ypt_script`]).
+    Particles,
 }
 
 impl TextFile {
@@ -39,6 +43,7 @@ impl TextFile {
             Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_xml())),
             Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::in_gta5)),
             Game::Rdr2 if texttable::is_rdr2_text_table(name) => Some(Self::Table(Kind::Yldb)),
+            Game::Rdr2 if crate::textures::is_particles(name) => Some(Self::Particles),
             Game::Rdr2 => form(TextForm::is_rdr2),
             Game::Gta6 => Form6::of(name).map(Self::Gta6),
         }
@@ -50,6 +55,7 @@ impl TextFile {
             Self::Table(kind) => kind.name(),
             Self::Form(form) => form.name(),
             Self::Gta6(form) => form.name(),
+            Self::Particles => "particle effects",
         }
     }
 
@@ -64,7 +70,7 @@ impl TextFile {
             Self::Table(kind) => kind.text_extension(),
             Self::Form(form) if form.is_xml() => "xml",
             Self::Form(TextForm::WebPage) => "html",
-            Self::Form(_) => "txt",
+            Self::Form(_) | Self::Particles => "txt",
             Self::Gta6(form) => form.extension(),
         }
     }
@@ -74,7 +80,7 @@ impl TextFile {
     pub fn text_file_name(self, name: &str) -> String {
         let stem = match self {
             Self::Table(_) => name.rsplit_once('.').map_or(name, |(stem, _)| stem),
-            Self::Form(_) | Self::Gta6(_) => name,
+            Self::Form(_) | Self::Gta6(_) | Self::Particles => name,
         };
         format!("{stem}.{}", self.text_extension())
     }
@@ -86,6 +92,7 @@ impl TextFile {
             Self::Table(kind) => texttable::to_text(kind, data)?.0,
             Self::Form(form) => form.to_text(game, data)?.0,
             Self::Gta6(form) => form.to_text(name, data)?,
+            Self::Particles => ypt_script::export(&ypt_model::parse(&particles(data)?)?),
         })
     }
 
@@ -100,8 +107,22 @@ impl TextFile {
             }
             Self::Form(form) => form.from_text(text, original),
             Self::Gta6(form) => form.from_text(text, original),
+            Self::Particles => particles_from_text(text, original),
         }
     }
+}
+
+/// The particle file `data`, as it is outside an archive.
+fn particles(data: &[u8]) -> Result<Resource> {
+    rage_rpf::rpf8::parse_resource_file(data).context("not a Red Dead Redemption 2 particle file")
+}
+
+/// The particle file with the changed and added lines of its text; `None` if there are none.
+fn particles_from_text(text: &str, original: &[u8]) -> Result<Option<Vec<u8>>> {
+    let res = particles(original)?;
+    let Some(new) = ypt_script::apply_text(&res, text)? else { return Ok(None) };
+    let raw = rage_rpf::rpf8::resource_file_with_pages(original, &new).context("cannot write the file")?;
+    rage_rpf::rpf8::oodle_stored_resource_file(&raw).context("cannot pack the file").map(Some)
 }
 
 /// The text of a file that GTA IV's image archives (`.img`) hold in whole sectors: without the zeros it is filled
@@ -176,6 +197,7 @@ mod tests {
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
         assert_eq!(games("a.ypmd"), [false, false, true, false]);
+        assert_eq!(games("a.ypt"), [false, false, true, false]);
         assert_eq!(games("a.mrf"), [false, true, true, true]);
         assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);

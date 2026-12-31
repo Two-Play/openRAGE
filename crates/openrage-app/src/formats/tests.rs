@@ -207,7 +207,9 @@ fn every_import_is_taken_back() {
             let elsewhere = match format {
                 // (The picture of a recorded clip is replaced as a whole file.)
                 Format::Png | Format::Dds => {
-                    crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && extension(&name) != "tag"
+                    // (The textures of Red Dead Redemption 2's particles are not read.)
+                    let read = extension(&name) != "tag" && !(game == Game::Rdr2 && extension(&name) == "ypt");
+                    crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && read
                 }
                 Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
                 Format::Xml => {

@@ -147,6 +147,18 @@ fn choosing_a_clip_binds_it_and_counts_the_bones_it_moves() {
 }
 
 #[test]
+fn a_clip_without_bones_is_not_called_one_of_another_skeleton() {
+    let h = harness(Content::Model(ped()));
+    wire_animation(&h.win, &h.state);
+    let mut path = turning(0, 1.0);
+    path.tracks[0].track = 6; // How the whole model turns.
+    show_clip_dictionary(&h.win, &h.state, "path.ycd", dictionary(vec![path]), "");
+    assert!(bind_clip(&h.win.as_weak(), &h.state, 0));
+    let said = h.win.get_anim_status();
+    assert!(said.starts_with("This clip animates no bones"), "{said}");
+}
+
+#[test]
 fn a_clip_of_another_skeleton_says_it_moves_nothing() {
     let h = with_dictionary();
     assert!(bind_clip(&h.win.as_weak(), &h.state, 1));

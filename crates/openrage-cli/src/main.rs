@@ -431,7 +431,7 @@ fn run() -> Result<()> {
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
         Command::Text { path, out, import: Some(file) } => match single_game(&game_dir, chosen)? {
-            Game::Rdr2 => cmd_import_yldb(&game_dir, &path, &file),
+            Game::Rdr2 => cmd_import_rdr2(&game_dir, &path, &file, out.as_deref()),
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => cmd_import_text(&game_dir, &path, &file, out.as_deref(), keys),
         },
         Command::Xml { path, set: Some(xml), .. } => match single_game(&game_dir, chosen)? {

@@ -247,7 +247,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | An OBJ or glTF gives one model new meshes, the XML writes all of them; textures inside can be replaced and renamed, not added. |
 | `.yft` | Fragment | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | Only the main model is written; physics, cloth and parts with meshes of their own stay. |
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
-| `.ypt` | Particles | list of contents | – | its parts | – | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
+| `.ypt` | Particles | list of contents | text | its parts | text | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
 | `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
 | `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |

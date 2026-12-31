@@ -139,7 +139,7 @@ pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
     text_file(vpath).filter(|kind| match kind {
         TextFile::Form(form) => form.in_window(),
         TextFile::Gta6(_) => kind.can_import(),
-        TextFile::Table(_) => false,
+        TextFile::Table(_) | TextFile::Particles => false,
     })
 }
 
@@ -331,6 +331,7 @@ pub(crate) fn text_file(name: &str) -> Option<TextFile> {
 pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
     match kind {
         TextFile::Gta6(_) => read_gta6_file(vpath),
+        TextFile::Particles => read_rdr2_file(vpath),
         TextFile::Table(_) | TextFile::Form(_) if file_types::open_game() == Some(Game::Rdr2) => read_rdr2_file(vpath),
         _ => read_file(ui, vpath),
     }
