@@ -143,11 +143,16 @@ pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
     })
 }
 
+/// Why a text made from a file is not opened in the editor ([`editor::LONGEST_TEXT`]).
+const TOO_LONG: &str =
+    "its text is too long for the text editor: export it as text, change that file and use Import text…";
+
 /// Such a file as a document, converted back on saving.
 pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> anyhow::Result<editor::Document> {
     let game = with_app(|a| a.game_dir.clone());
     let data = read_text_original(ui, kind, &vpath)?;
     let text = kind.to_text(game.as_deref(), &vpath, &data)?;
+    anyhow::ensure!(text.len() <= editor::LONGEST_TEXT, TOO_LONG);
     Ok(editor::Document::text_form(vpath, kind, text, data))
 }
 

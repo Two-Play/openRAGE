@@ -454,7 +454,17 @@ pub(crate) fn is_viewable(item: &Item) -> bool {
 /// Files a double-click opens in the text editor (binary contents are detected when opening).
 /// Those of GTA VI go another way: some of them open as pictures ([`has_gta6_text`]).
 pub(crate) fn is_text_file(item: &Item) -> bool {
-    item.kind == ItemKind::File && file_types::edit(item) == Edit::Text && !has_gta6_text(item)
+    let opens = match item.kind {
+        ItemKind::File => true,
+        // One of GTA IV's with a text form, unless there is more to see of it than its text.
+        ItemKind::Resource => {
+            openrage_app::gta4::TextForm::of(&item.name).is_some_and(|f| !f.is_xml())
+                && !is_clip_dictionary(item)
+                && !is_viewable(item)
+        }
+        _ => false,
+    };
+    opens && file_types::edit(item) == Edit::Text && !has_gta6_text(item)
 }
 
 /// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.

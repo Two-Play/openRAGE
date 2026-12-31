@@ -154,6 +154,19 @@ fn a_gta6_file_with_a_text_form_opens_as_text_with_its_original_bytes_kept() {
 }
 
 #[test]
+fn a_text_form_that_is_too_long_for_the_editor_says_what_to_do() {
+    let dir = Scratch::new("docs-open-long");
+    let lines = "vehicle\r\n".repeat(crate::editor::LONGEST_TEXT / 9);
+    dir.write("short.rbs", lines.as_bytes());
+    dir.write("long.rbs", format!("{lines}{lines}").as_bytes());
+    let ui = open_game_dir(&dir);
+    crate::navigate::set_game_label("GTA IV");
+    let document = |name: &str| form_document(&ui, editor_form(name).unwrap(), name.into()).map(|doc| doc.text.len());
+    assert!(document("short.rbs").is_ok());
+    assert!(document("long.rbs").unwrap_err().to_string().contains("use Import text…"));
+}
+
+#[test]
 fn xml_opens_in_the_xml_window() {
     let dir = Scratch::new("docs-open-xml");
     dir.write("data.xml", XML);

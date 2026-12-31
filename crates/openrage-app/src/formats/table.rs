@@ -163,7 +163,6 @@ const ORDINARY: &str = "Not a format of the game; other programs open and save i
 const CODE: &str = "Program code is neither shown nor changed.";
 const SHADERS: &str = "Compiled graphics programs: they can only be replaced as a whole file.";
 const TOO_FEW: &str = "The game has only one or two files of this type, too few to work out how they are laid out.";
-const OUTSIDE: &str = "The text is too long for the window's editor: it is changed by exporting and importing it.";
 const RDR2_CLIPS: &str = "Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored.";
 const GTA6_CLIPS: &str = "Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that.";
 const NO_ASSEMBLER: &str = "The instructions can be read, but there is no way to compile a changed script.";
@@ -308,11 +307,7 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#kit"], &KIT).as_xml().limit(XML_LIMIT_GTA6),
     row(NEWER, &["yld"], &CLOTH).as_xml().limit("The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown."),
     // Particles.
-    row(GTA4, &["wpfl"], &PARTICLES)
-        .shown(Preview::Text)
-        .export(&[Text])
-        .import(&[Text])
-        .limit(OUTSIDE),
+    row(GTA4, &["wpfl"], &PARTICLES).as_text(),
     row(GTA5, &["ypt"], &PARTICLES)
         .model(&[Png, Dds, Gltf])
         .edit(Edit::Parts)
@@ -420,9 +415,10 @@ pub static TABLE: &[Row] = &[
         .limit(GTA6_CLIPS),
     row(GTA4, &["wad"], &ANIMATIONS)
         .shown(Preview::Animations)
+        .edit(Edit::Text)
         .export(&[Text])
         .import(&[Text])
-        .limit("Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there."),
+        .limit("A new animation needs the tracks of one that is there."),
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
     row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS)
@@ -496,10 +492,8 @@ pub static TABLE: &[Row] = &[
         .as_xml()
         .limit("Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML."),
     row(GTA4, &["dat11", "dat12", "dat15", "dat16"], &AUDIO_DATA)
-        .shown(Preview::Text)
-        .export(&[Text])
-        .import(&[Text])
-        .limit("Entries and names can be changed by exporting and importing the text; most of their values are only numbers there, as their meaning is not known."),
+        .as_text()
+        .limit("Entries, names and values can be changed as text; most values are only numbers there, as their meaning is not known."),
     row(GTA5, &["nametable"], &NAME_TABLE).as_text(),
     // Video.
     row(GTA4.and(NEWER), &["bik"], &VIDEO).shown(Preview::Video).limit(NO_VIDEO_WRITER),
@@ -536,7 +530,7 @@ pub static TABLE: &[Row] = &[
     // Other data.
     row(GTA4, &["cmb", "ped"], &DECISIONS).text(),
     row(GTA4.and(GTA5), &["srl"], &STREAMING).as_text(),
-    row(GTA4, &["wbs"], &FACES).shown(Preview::Text).export(&[Text]).import(&[Text]).limit(OUTSIDE),
+    row(GTA4, &["wbs"], &FACES).as_text(),
     row(GTA4, &["dat"], &DATA).text().limit("Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown."),
     row(NEWER.and(GTA6), &["dat"], &DATA).text().limit("Files that are text can be edited; of the others only the bytes are shown."),
     row(RDR2, &[""], &UNKNOWN)

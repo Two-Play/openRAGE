@@ -13,7 +13,9 @@ by name.
 
 - **Shown as**: what the preview makes of it.
 - **Export**: the formats it can be saved in.
-- **Edit**: how its contents are changed in OpenRAGE itself.
+- **Edit**: how its contents are changed in OpenRAGE itself. If the text or XML
+  made from a file is longer than 4 MB, the window says so: export it, change it
+  and import it again.
 - **Import**: the formats its contents can be taken from again.
 - **Support**: *full* (shown, and everything in it can be changed), *partial*
   (with the limit named), *view only*, or *bytes only*.
@@ -26,7 +28,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 
 | Extensions | Full | Partial | View only | Bytes only |
 |---|---|---|---|---|
-| GTA IV | 30 | 18 | 12 | 14 |
+| GTA IV | 32 | 16 | 12 | 14 |
 | GTA V | 34 | 22 | 12 | 14 |
 | GTA V Enhanced | 34 | 22 | 12 | 14 |
 | RDR2 | 25 | 16 | 12 | 12 |
@@ -44,7 +46,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.wdr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.wdd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.wft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.wpfl` | Particles | text | text | – | text | partial | The text is too long for the window's editor: it is changed by exporting and importing it. |
+| `.wpfl` | Particles | text | text | as text | text | full |  |
 | `.wbn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.wbd` | Collision dictionary | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.tune` | Fragment settings | text | – | as text | – | full |  |
@@ -59,11 +61,11 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
 | `.cut` | Cutscene | text | – | as text | – | full |  |
-| `.wad` | Animation dictionary | animations | text | – | text | partial | Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there. |
+| `.wad` | Animation dictionary | animations | text | as text | text | partial | A new animation needs the tracks of one that is there. |
 | `.anim` | Animation dictionary | – | – | – | – | bytes only | Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known. |
 | `.art` | Euphoria character | – | – | – | – | bytes only | NaturalMotion's own library format, which is not read; only the bytes are shown. |
 | (no extension) | Audio container | – | WAV | – | WAV | partial | Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them. |
-| `.dat11` `.dat12` `.dat15` `.dat16` | Audio data | text | text | – | text | partial | Entries and names can be changed by exporting and importing the text; most of their values are only numbers there, as their meaning is not known. |
+| `.dat11` `.dat12` `.dat15` `.dat16` | Audio data | text | text | as text | text | partial | Entries, names and values can be changed as text; most values are only numbers there, as their meaning is not known. |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.cli` | Replay clip | – | – | – | – | bytes only | A recording of the game's own memory, frame by frame, which only the game can play. |
 | `.tag` | Replay clip preview | picture | PNG | – | PNG | partial | Replace… takes any picture and writes it as the JPEG picture the game expects. |
@@ -77,7 +79,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.dcl` | Vertex layout | text | – | as text | – | full |  |
 | `.cmb` `.ped` | Decision settings | text | – | as text | – | full |  |
 | `.srl` | Streaming list | text | text | as text | text | full |  |
-| `.wbs` | Facial shapes | text | text | – | text | partial | The text is too long for the window's editor: it is changed by exporting and importing it. |
+| `.wbs` | Facial shapes | text | text | as text | text | full |  |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.xls` | Spreadsheet | – | – | – | – | bytes only | An Excel workbook: extract it, change it with a spreadsheet program and put it back with Replace…. |

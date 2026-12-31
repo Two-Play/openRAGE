@@ -74,10 +74,9 @@ impl TextForm {
         }
     }
 
-    /// Whether the window shows and edits the text. Those of the others are
-    /// several megabytes long.
+    /// Whether the text editor shows and edits it. (The XML of a navigation mesh has a window of its own.)
     pub fn in_window(self) -> bool {
-        !matches!(self, Self::Animations | Self::Effects | Self::Faces | Self::AudioConfig | Self::NavMeshV)
+        self != Self::NavMeshV
     }
 
     /// Whether GTA V has files of this kind.

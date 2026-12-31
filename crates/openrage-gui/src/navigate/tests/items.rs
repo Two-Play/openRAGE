@@ -72,6 +72,15 @@ fn a_cutscene_is_text_only_in_gta_four() {
 }
 
 #[test]
+fn resources_of_gta_four_open_as_text_unless_there_is_more_to_see() {
+    set_game_label("GTA IV");
+    let text = |name| is_text_file(&item(name, ItemKind::Resource));
+    assert!(text("head.wbs") && text("core.wpfl") && text("mesh.wnv"));
+    assert!(!text("walk.wad"), "its animations are played");
+    assert_eq!(file_types::edit(&item("walk.wad", ItemKind::Resource)), Edit::Text, "from the menu");
+}
+
+#[test]
 fn some_extensions_are_text_only_in_gta_four() {
     // (Shader presets are text in GTA V as well.)
     for name in ["a.tune", "a.DCL", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
