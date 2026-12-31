@@ -17,13 +17,8 @@ pub fn load_clips(
     match rage_mods::resolve(game_dir, vpath, keys)?.0 {
         Node::ArchiveFile(rpf, id) => rpf7_clips(&rpf, id, vpath),
         Node::Gta4File(archive, id) => gta4_clips(&archive, id),
-        Node::Rpf8File(rpf, i) => rpf8_clips(&rpf, i),
         Node::Rpf9File(rpf, i) => rpf9_clips(&rpf, i, vpath),
-        // On its own: changed ones of RDR2 lie beside the archives.
-        Node::PlainFile(path) if crate::textures::loose::is_resource(&path) => {
-            Ok(rage_formats::clip::parse_ycd(&crate::forms::resource(&crate::textures::loose::bytes(&path)?)?)?)
-        }
-        _ => anyhow::bail!("{vpath} is not a file inside an archive"),
+        node => rdr2_clips(game_dir, vpath, node),
     }
 }
 
@@ -69,10 +64,64 @@ fn gta4_clips(
     Ok(rage_formats::wad::parse_wad(&archive.read_resource(id)?)?)
 }
 
-/// A `.ycd` or `.yad` of RDR2.
-fn rpf8_clips(rpf: &rage_rpf::Rpf8, i: usize) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
-    let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
-    Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(entry)?)?)
+/// A `.ycd` or `.yad` of RDR2, in an archive or on its own (changed ones lie beside the archives). A cutscene's clips
+/// play animations of animation dictionaries (`<its name>-<number>.yad`) beside it.
+fn rdr2_clips(
+    game_dir: &std::path::Path,
+    vpath: &str,
+    node: rage_rpf::vfs::Node,
+) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    let archive = match &node {
+        rage_rpf::vfs::Node::Rpf8File(rpf, _) => Some(rpf.clone()),
+        _ => None,
+    };
+    let res = rdr2_resource(node, vpath)?;
+    let wanted = rage_formats::clip::outside_dictionaries_rdr2(&res)?;
+    if wanted.is_empty() {
+        return Ok(rage_formats::clip::parse_ycd(&res)?);
+    }
+    // By name, which finds changed ones, else by the hash in the archive. Clips of a missing one have no animation.
+    let names = outside_names(vpath);
+    let named = |hash: &u32| names.get(hash).and_then(|path| rdr2_dictionary_at(game_dir, path));
+    let in_archive = |hash: &u32| archive.as_ref().and_then(|rpf| rdr2_dictionary_in(rpf, *hash));
+    let outside: Vec<_> = wanted.iter().filter_map(|hash| named(hash).or_else(|| in_archive(hash))).collect();
+    Ok(rage_formats::clip::parse_ycd_rdr2_with(&res, &outside)?)
+}
+
+/// The animation dictionary at a path, if it is there.
+fn rdr2_dictionary_at(game_dir: &std::path::Path, vpath: &str) -> Option<rage_resource::Resource> {
+    let (node, _) = rage_mods::resolve(game_dir, vpath, None).ok()?;
+    rdr2_resource(node, vpath).ok()
+}
+
+/// The animation dictionary of an archive with this name hash.
+fn rdr2_dictionary_in(rpf: &rage_rpf::Rpf8, hash: u32) -> Option<rage_resource::Resource> {
+    let yad = rage_rpf::rpf8::extension_id("yad", rpf.platform())?;
+    let entry = rpf.entries()?.iter().find(|e| (e.hash, e.ext_id) == (hash, yad))?;
+    rpf.read_resource(entry).ok()
+}
+
+/// The paths animation dictionaries of the cutscene at `vpath` can have, by the hash of their name.
+fn outside_names(vpath: &str) -> std::collections::HashMap<u32, String> {
+    let (dir, name) = vpath.rsplit_once('/').map_or(("", vpath), |(dir, name)| (dir, name));
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_ascii_lowercase();
+    let slash = if dir.is_empty() { "" } else { "/" };
+    (0..1000).map(|n| (rage_core::hash::joaat(&format!("{stem}-{n}")), format!("{dir}{slash}{stem}-{n}.yad"))).collect()
+}
+
+fn rdr2_resource(node: rage_rpf::vfs::Node, vpath: &str) -> anyhow::Result<rage_resource::Resource> {
+    use rage_rpf::vfs::Node;
+    match node {
+        Node::Rpf8File(rpf, i) => {
+            let entry =
+                rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+            Ok(rpf.read_resource(entry)?)
+        }
+        Node::PlainFile(path) if crate::textures::loose::is_resource(&path) => {
+            crate::forms::resource(&crate::textures::loose::bytes(&path)?)
+        }
+        _ => anyhow::bail!("{vpath} is not a file inside an archive"),
+    }
 }
 
 /// A `.#cd` of GTA VI, or an animation dictionary (`.#ad`) with each animation as a clip.
@@ -276,6 +325,13 @@ pub fn skin_point(skin: &[Mat4], indices: [u16; 4], weights: [f32; 4], p: [f32; 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animations_of_a_cutscene_are_called_like_it() {
+        let names = outside_names("anim_0.rpf/cuts_brt1.rpf/BRT1_int.ycd");
+        assert_eq!(names[&0x88E1_729E], "anim_0.rpf/cuts_brt1.rpf/brt1_int-0.yad");
+        assert_eq!(outside_names("a.ycd")[&rage_core::hash::joaat("a-12")], "a-12.yad");
+    }
     use rage_formats::clip::BoneTrack;
     use rage_formats::drawable::Bone;
 

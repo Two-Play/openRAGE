@@ -38,6 +38,8 @@ struct SceneActor {
     /// and the bone's rest pose (the accessory sits in the bone's space).
     attachments: Vec<(Arc<ModelPreview>, Look, usize, Mat4)>,
     clip: usize,
+    /// The clip of its face (RDR2).
+    face: Option<usize>,
     /// Bone binding per part (section) of the clip; empty without a skeleton.
     bindings: Vec<Option<Binding>>,
 }
@@ -50,6 +52,16 @@ impl SceneActor {
             .rev()
             .find(|(from, ..)| *from <= time)
             .map_or((&self.preview, &self.look), |(_, p, l)| (p, l))
+    }
+
+    /// Its pose at `time`, with its face's.
+    fn skin(&self, dict: &ClipDictionary, time: f32) -> Option<Vec<Mat4>> {
+        let (i, part, at) = dict.clips.get(self.clip)?.part_at(time)?;
+        let animation = dict.animations.get(part.animation)?;
+        let skeleton = self.dressed(time).0.loaded.skeleton.as_ref()?;
+        let face = self.face.and_then(|f| dict.clips.get(f));
+        let controls = face.map(|f| cutscene::face_controls(dict, f, time)).unwrap_or_default();
+        Some(self.bindings.get(i)?.as_ref()?.skin_with(skeleton, animation, animation.frame_at(at), controls))
     }
 }
 
@@ -68,7 +80,7 @@ struct State {
     /// The map around the scene (models with their placements in the scene).
     surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)>,
     show_surroundings: bool,
-    /// The surroundings are still loading.
+    /// The surroundings, or models of actors, are still loading.
     surroundings_pending: bool,
     /// Per surroundings model: shown (the object list of a map scene).
     object_shown: Vec<bool>,
@@ -274,10 +286,44 @@ pub fn open(ui: &AppWindow, cut_path: String, cut: Cutscene, models: Vec<Option<
                 problems: Vec::new(),
                 audio: None,
                 light_clips: Vec::new(),
+                later: None,
                 costumes: Vec::new(),
                 props: Vec::new(),
                 paints: Vec::new(),
                 effects: Effects::default(),
+            })
+        }),
+    );
+}
+
+/// Opens the clip dictionary (`.ycd`) of a cutscene of RDR2 as a scene. Its objects are found by the names of the
+/// clips; their models load while it is open.
+pub fn open_rdr2(ui: &AppWindow, ycd_path: String) {
+    let path = ycd_path.clone();
+    open_scene(
+        ui,
+        ycd_path,
+        Box::new(move |game_dir, keys, progress| {
+            progress.set("Loading the animation …", 0, 0);
+            let dict = openrage_app::anim::load_clips(game_dir, keys, &path)?;
+            let scene = cutscene::rdr2_scene(dict).ok_or_else(|| anyhow::anyhow!("it has no camera"))?;
+            let names: Vec<&str> = scene.cutscene.actors.iter().map(|a| a.name.as_str()).collect();
+            let models = crate::model_ui::rdr2_models(game_dir, &names);
+            Ok(Loaded {
+                dict: scene.dict,
+                previews: Vec::new(),
+                clips: scene.clips,
+                cut: scene.cutscene,
+                subtitles: Vec::new(),
+                surroundings: Surroundings::Nothing,
+                problems: Vec::new(),
+                audio: None,
+                light_clips: Vec::new(),
+                costumes: Vec::new(),
+                props: Vec::new(),
+                paints: Vec::new(),
+                effects: Effects::default(),
+                later: Some(Later { models, faces: scene.faces }),
             })
         }),
     );
@@ -364,6 +410,7 @@ pub fn open_gta4(ui: &AppWindow, cut_path: String) {
                     .collect(),
                 audio: scene.audio,
                 light_clips: scene.animated.lights,
+                later: None,
                 effects: Effects {
                     shifts: scene
                         .cut
@@ -403,6 +450,14 @@ struct Loaded {
     /// Per actor: its paint (GTA IV vehicles).
     paints: Vec<Option<[[f32; 3]; 3]>>,
     effects: Effects,
+    /// Actors whose models load while the scene is open (RDR2).
+    later: Option<Later>,
+}
+
+/// Per actor what is loaded once the scene is open: each comes onto the stage when it is ready.
+struct Later {
+    models: Vec<Option<String>>,
+    faces: Vec<Option<usize>>,
 }
 
 /// A GTA IV cutscene's particle effects as the cutscene names them.
@@ -417,6 +472,8 @@ struct Effects {
 /// The map around a cutscene.
 #[derive(Clone)]
 enum Surroundings {
+    /// RDR2: nothing, where its cutscenes stand is not known.
+    Nothing,
     /// GTA V: the world cache's objects near the scene.
     World,
     /// GTA IV: the objects the episode's placement files put near the
@@ -542,6 +599,7 @@ struct ActorExtras {
     costumes: Vec<(f32, ModelPreview)>,
     worn: Vec<(ModelPreview, &'static str)>,
     paint: Option<[[f32; 3]; 3]>,
+    face: Option<usize>,
 }
 
 /// The actors that have a model and a clip, and what is missing.
@@ -571,6 +629,7 @@ fn cast_actors(cut: &Cutscene, dict: &ClipDictionary, inputs: ActorInputs) -> Ca
             costumes: costumes.next().unwrap_or_default(),
             worn: props.next().unwrap_or_default(),
             paint: paints.next().flatten(),
+            face: None,
         };
         if actor.kind.model_extensions().is_empty() {
             continue;
@@ -612,7 +671,7 @@ fn scene_actor(
         })
         .collect();
     let attachments = worn_attachments(&preview, extras.worn);
-    SceneActor { preview: Arc::new(preview), look, costumes, attachments, clip, bindings }
+    SceneActor { preview: Arc::new(preview), look, costumes, attachments, clip, face: extras.face, bindings }
 }
 
 /// Bone binding per part (section) of the clip; empty without a skeleton.
@@ -660,13 +719,13 @@ fn worn_attachments(
 }
 
 /// Bounds for the free camera: where the actors stand at the start.
-fn stage_bounds(dict: &ClipDictionary, actors: &[SceneActor]) -> ([f32; 3], [f32; 3]) {
+fn stage_bounds(dict: &ClipDictionary, clips: &[usize]) -> ([f32; 3], [f32; 3]) {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for a in actors {
-        if !on_stage(dict, &dict.clips[a.clip], 0.0) {
+    for &clip in clips {
+        if !on_stage(dict, &dict.clips[clip], 0.0) {
             continue;
         }
-        let m = cutscene::mover(dict, &dict.clips[a.clip], 0.0);
+        let m = cutscene::mover(dict, &dict.clips[clip], 0.0);
         let p = [m[12], m[13], m[14]];
         for k in 0..3 {
             lo[k] = lo[k].min(p[k] - 1.0);
@@ -735,17 +794,23 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         props,
         paints,
         effects,
+        later,
     } = loaded;
     let cut = &cut;
+    let on_stage_ever: Vec<usize> = clips.iter().flatten().copied().collect();
+    // Those loaded later are not missing yet.
+    let cast = if later.is_some() { &Cutscene::default() } else { cut };
     let Casting { actors, actor_of, missing } =
-        cast_actors(cut, &dict, ActorInputs { previews, clips, costumes, props, paints });
+        cast_actors(cast, &dict, ActorInputs { previews, clips: clips.clone(), costumes, props, paints });
     let duration = dict.clips.iter().map(|c| c.duration()).fold(cut.duration, f32::max);
     let camera_clip = cutscene::camera_clip(&dict);
     let dict = Arc::new(dict);
     let (instances, unknown_effects) = place_effects(&dict, &actors, &actor_of, &effects);
-    let (lo, hi) = stage_bounds(&dict, &actors);
-    let status = loaded_status(actors.len(), missing, instances.len(), unknown_effects, &problems);
-    win.set_status(crate::told(status).into());
+    let (lo, hi) = stage_bounds(&dict, &on_stage_ever);
+    if later.is_none() {
+        let status = loaded_status(actors.len(), missing, instances.len(), unknown_effects, &problems);
+        win.set_status(crate::told(status).into());
+    }
     win.set_loading(false);
     win.set_has_camera(camera_clip.is_some());
     let has_lights = !cut.lights.is_empty() || !light_clips.is_empty();
@@ -764,13 +829,14 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         camera_clip,
         duration,
         time: 0.0,
-        playing: true,
+        // Plays from when there is somebody to see.
+        playing: later.is_none(),
         last: Instant::now(),
         cut_camera: camera_clip.is_some(),
         view: View { zoom: 2.2, ..View::default() },
         bounds: (lo, hi),
         surroundings: Vec::new(),
-        show_surroundings: true,
+        show_surroundings: later.is_none(),
         surroundings_pending: true,
         object_shown: Vec::new(),
         lasting: Vec::new(),
@@ -798,13 +864,94 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
     if let Some(st) = state.borrow_mut().as_mut() {
         st.sync_sound();
     }
-    load_surroundings(win, id, cut, (lo, hi), surroundings, progress);
-    win.set_playing(true);
+    win.set_playing(later.is_none());
+    match later {
+        Some(later) => load_later(win, id, cut.actors.clone(), clips, later, progress),
+        None => load_surroundings(win, id, cut, (lo, hi), surroundings, progress),
+    }
     let (w, s) = (win.as_weak(), Rc::clone(state));
     if let Some(st) = state.borrow().as_ref() {
         st.timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), move || tick(&w, &s));
     }
     render_frame(win, state);
+}
+
+/// How many models of a scene load at once: each uses all cores for its textures.
+const LOADING_AT_ONCE: usize = 3;
+
+/// Loads the actors' models while the scene is open, people first; each comes onto the stage when it is ready.
+fn load_later(
+    win: &SceneWindow,
+    id: u64,
+    actors: Vec<Actor>,
+    clips: Vec<Option<usize>>,
+    later: Later,
+    progress: Arc<LoadProgress>,
+) {
+    let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else {
+        progress.set("", 0, 0);
+        return;
+    };
+    let weak = win.as_weak();
+    std::thread::spawn(move || {
+        let mut order: Vec<usize> = (0..actors.len()).filter(|&i| later.models[i].is_some()).collect();
+        order.sort_by_key(|&i| actors[i].kind != cutscene::Kind::Ped);
+        progress.set("Loading the actors' models", 0, order.len());
+        let (next, done, shown) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..LOADING_AT_ONCE {
+                scope.spawn(|| {
+                    while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let model = later.models[i].as_deref().unwrap_or_default();
+                        let load = || crate::model_ui::load_model_preview(&game_dir, keys.clone(), model);
+                        // A damaged model must not stop the others.
+                        let load = std::panic::AssertUnwindSafe(|| openrage_app::progress::quietly(load));
+                        let loaded = std::panic::catch_unwind(load);
+                        progress.step(done.fetch_add(1, Ordering::Relaxed) + 1, order.len());
+                        let (Ok(Ok(preview)), Some(clip)) = (loaded, clips[i]) else { continue };
+                        shown.fetch_add(1, Ordering::Relaxed);
+                        let (actor, face) = (actors[i].clone(), later.faces[i]);
+                        let _ = weak.upgrade_in_event_loop(move |win| enter(&win, id, &actor, preview, clip, face));
+                    }
+                });
+            }
+        });
+        progress.set("", 0, 0);
+        let shown = shown.into_inner();
+        let missing = Missing { model: actors.len() - shown, clip: 0 };
+        let _ = weak.upgrade_in_event_loop(move |win| {
+            let state = OPEN.with(|o| o.borrow().iter().find(|(i, ..)| *i == id).map(|(_, _, s)| Rc::clone(s)));
+            if let Some(st) =
+                state.as_ref().and_then(|s| s.try_borrow_mut().ok()).as_deref_mut().and_then(Option::as_mut)
+            {
+                st.surroundings_pending = false;
+            }
+            win.set_status(crate::told(loaded_status(shown, missing, 0, 0, &[])).into());
+        });
+    });
+}
+
+/// An actor whose model is ready comes onto the stage; with the first one the scene begins.
+fn enter(win: &SceneWindow, id: u64, actor: &Actor, preview: ModelPreview, clip: usize, face: Option<usize>) {
+    let state = OPEN.with(|o| o.borrow().iter().find(|(i, ..)| *i == id).map(|(_, _, s)| Rc::clone(s)));
+    let Some(state) = state else { return };
+    let first = {
+        let mut state = state.borrow_mut();
+        let Some(st) = state.as_mut() else { return };
+        let extras = ActorExtras { costumes: Vec::new(), worn: Vec::new(), paint: None, face };
+        let entering = scene_actor(actor, &st.dict, preview, clip, extras);
+        st.actors.push(entering);
+        let first = st.actors.len() == 1;
+        if first {
+            st.playing = true;
+            st.last = Instant::now();
+        }
+        first
+    };
+    if first {
+        win.set_playing(true);
+    }
+    render_frame(win, &state);
 }
 
 /// Where an actor (or one of its bones, by tag; 0 is the model itself) is at `time`.
@@ -925,6 +1072,7 @@ fn load_surroundings(
     std::thread::spawn(move || {
         let result = (|| -> anyhow::Result<Vec<(ModelPreview, Vec<Mat4>)>> {
             let models = match which {
+                Surroundings::Nothing => Vec::new(),
                 Surroundings::World => {
                     let world = openrage_app::world::load(&game_dir, keys.clone())?;
                     let files = openrage_app::world::files(&game_dir)?;
@@ -1187,12 +1335,7 @@ fn pose_actors(st: &State) -> Posed<'_> {
     for a in &shown {
         let clip = &st.dict.clips[a.clip];
         let model = cutscene::mover(&st.dict, clip, st.time);
-        let skin = clip.part_at(st.time).and_then(|(i, part, at)| {
-            let anim = st.dict.animations.get(part.animation)?;
-            let sk = a.dressed(st.time).0.loaded.skeleton.as_ref()?;
-            Some(a.bindings.get(i)?.as_ref()?.skin(sk, anim, anim.frame_at(at)))
-        });
-        poses.push((model, skin));
+        poses.push((model, a.skin(&st.dict, st.time)));
     }
     // Accessories where their bone is now.
     let worn: Vec<(&Arc<ModelPreview>, &Look, Mat4)> = shown

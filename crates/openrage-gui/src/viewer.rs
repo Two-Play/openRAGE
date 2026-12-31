@@ -161,6 +161,9 @@ const OTHER_SKELETON: &str = "This clip animates none of the model's bones (diff
 /// The path of the whole model, the phase of a step and the like.
 const NO_BONES: &str = "This clip animates no bones: it only moves the model as a whole or has values for the game.";
 
+/// A clip of a cutscene whose animation dictionary is missing.
+const NO_ANIMATION: &str = "The animation of this clip is in another file, which was not found.";
+
 /// Radians of rotation per pixel of dragging.
 const ORBIT_RADIANS_PER_PIXEL: f32 = 0.01;
 /// The camera never looks further up or down than this (radians).
@@ -859,15 +862,18 @@ fn bind_clip(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) -> bool {
         .collect();
     let moved = bindings.first().and_then(Option::as_ref).map_or(0, Binding::animated_bones);
     let of_bones = clip.parts.iter().any(|p| a.dict.animations[p.animation].tracks.iter().any(|t| t.track <= 2));
+    let nothing = clip.parts.is_empty();
     a.bindings = bindings;
     a.clip = Some(i as usize);
     a.time = 0.0;
-    a.playing = true;
+    a.playing = !nothing;
     a.last = Instant::now();
     let rdr2 = a.dict.animations.iter().any(|x| x.flags != 0);
     if let Some(win) = w.upgrade() {
         win.set_anim_clip(i);
-        if moved == 0 {
+        if nothing {
+            win.set_anim_status(crate::told(NO_ANIMATION).into());
+        } else if moved == 0 {
             win.set_anim_status(crate::told(if of_bones { OTHER_SKELETON } else { NO_BONES }).into());
         } else {
             let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };

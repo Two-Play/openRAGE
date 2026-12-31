@@ -338,3 +338,30 @@ fn a_gta_vi_clip_is_chosen_by_the_models_name_then_by_its_bones() {
     dict.animations = vec![animation(vec![track(1, 1)])];
     assert_eq!(best_clip_by_hash(&dict, &skeleton, "a.rpf/lamp.yft"), None);
 }
+
+#[test]
+fn the_people_of_a_cutscene_come_first_and_fit_their_own_clips() {
+    let bones = |tags: &[u16]| animation(tags.iter().map(|&t| track(t, TRACK_BONE_ROTATION)).collect());
+    let body: Vec<u16> = rdr2_core().iter().copied().take(4).collect();
+    let dict = ClipDictionary {
+        clips: vec![
+            clip("cs_dave_dual_abc1_int_shot_1", 0),
+            clip("p_jug01x_abc1_int_shot_1", 1),
+            clip("p_cup01x_abc1_int_shot_1", 2),
+            clip("exportcamera_abc1_int_shot_1", 2),
+        ],
+        animations: vec![bones(&body), bones(&[7, 8]), bones(&[])],
+    };
+    let profile = Profile::new("cuts.rpf/abc1_int.ycd", &dict);
+    assert_eq!(&profile.hints[..2], ["cs_dave", "p_jug01x"]);
+    let candidate = |vpath: &str, tags: &[u16]| Candidate { vpath: vpath.into(), tags: Some(Arc::new(set(tags))) };
+    let all = || {
+        let people = [candidate("m.rpf/a_m_m_other.ymt", &body), candidate("m.rpf/cs_dave.ymt", &body)];
+        people.into_iter().chain([candidate("p.rpf/p_jug01x.ydr", &[7, 8]), candidate("p.rpf/p_cup01x.ydr", &[1])])
+    };
+    assert_eq!(named(&profile, all().collect()), ["m.rpf/cs_dave.ymt", "p.rpf/p_jug01x.ydr"]);
+    assert_eq!(
+        rank(&profile, all().collect())[..3],
+        ["m.rpf/cs_dave.ymt", "p.rpf/p_jug01x.ydr", "m.rpf/a_m_m_other.ymt"]
+    );
+}

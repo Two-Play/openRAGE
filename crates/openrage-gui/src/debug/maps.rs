@@ -125,6 +125,8 @@ pub(super) fn debug_scene(ui: &AppWindow, path: &str) -> bool {
     let Ok(cut) = std::env::var("OPENRAGE_SCENE") else { return false };
     if crate::current_game(&["gta4"]) == Some(openrage_app::batch::Game::Gta4) {
         scene::open_gta4(ui, cut);
+    } else if crate::current_game(&["rdr2"]) == Some(openrage_app::batch::Game::Rdr2) {
+        scene::open_rdr2(ui, cut);
     } else {
         open_xml_view(ui, cut);
         if let Some(x) = xmlview::newest() {

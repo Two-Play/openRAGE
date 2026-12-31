@@ -61,6 +61,7 @@ pub(super) const AROUND: &[&str] = &[
     "Cannot open the animation: {}",
     "Cannot play audio: {}",
     "Cannot play track {}: {}",
+    "Cannot play {}: {}",
     "Cannot make the texture dictionary: {}",
     "Cannot look for the {}: {}",
     "Could not save the settings: {}",

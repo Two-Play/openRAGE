@@ -202,6 +202,8 @@ struct App {
     audio_data: Option<audiodata_ui::View>,
     /// Models for `suggest_ycd` are still being looked for.
     suggest_pending: bool,
+    /// `suggest_ycd` is a cutscene that plays as a whole.
+    suggest_scene: bool,
     /// The double-clicked clip dictionary whose models are still being looked for: it opens with the first one,
     /// whatever is selected by then.
     clip_opening: Option<model_ui::ClipOpening>,
@@ -388,6 +390,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggest_awc: String::new(),
         audio_data: None,
         suggest_pending: false,
+        suggest_scene: false,
         clip_opening: None,
         preview_opening: None,
         index_running: None,
