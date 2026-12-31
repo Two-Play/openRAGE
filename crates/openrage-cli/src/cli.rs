@@ -439,7 +439,8 @@ pub(crate) enum Command {
         collisions: bool,
         /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr), navigation mesh
         /// (.ynv), frame filter (.yfd) and pose matcher (.ypmd) anew from its XML, unchanged and with records
-        /// changed, added and removed, and check that each reads back as written (in memory only).
+        /// changed, added and removed, and check that each reads back as written (in memory only). Of those shown in 3D, the
+        /// shape is read too.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims", "collisions"])]
         forms: bool,
     },
