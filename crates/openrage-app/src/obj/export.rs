@@ -90,8 +90,12 @@ struct Object<'a> {
 
 /// Exports the model or collision at `vpath` as OBJ files called `name`.
 pub fn export(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &str) -> Result<Exported> {
-    let file = source(game_dir, keys.clone(), vpath, false)?;
     let ext = vpath.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    // (GTA VI's have no way back from an OBJ, so what they are made of is not needed.)
+    if ext == "#bn" {
+        return collision_file(&models::load(game_dir, keys, vpath)?, &[], name);
+    }
+    let file = source(game_dir, keys.clone(), vpath, false)?;
     if matches!(ext.as_str(), "ybn" | "ybd" | "wbn" | "wbd") {
         let shapes = match ext == "wbd" {
             true => wbn_write::read_dictionary_shapes(&file.resource)?,
@@ -101,7 +105,7 @@ pub fn export(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &
     }
     if !matches!(ext.as_str(), "ydr" | "ydd" | "yft" | "wdr" | "wdd" | "wft") {
         bail!(
-            "{vpath}: only models (.ydr, .yft, .ydd, .wdr, .wft, .wdd) and collisions (.ybn, .ybd, .wbn, .wbd) can be exported as OBJ"
+            "{vpath}: only models (.ydr, .yft, .ydd, .wdr, .wft, .wdd) and collisions (.ybn, .ybd, .wbn, .wbd, .#bn) can be exported as OBJ"
         );
     }
     // The pictures often lie in other files, which the viewer finds.
@@ -388,7 +392,9 @@ fn own_collision(
 /// Whether the file at `vpath` can be exported by its name.
 pub fn can_export(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
-    [".ydr", ".ydd", ".yft", ".wdr", ".wdd", ".wft", ".ybn", ".ybd", ".wbn", ".wbd"].iter().any(|e| lower.ends_with(e))
+    [".ydr", ".ydd", ".yft", ".wdr", ".wdd", ".wft", ".ybn", ".ybd", ".wbn", ".wbd", ".#bn"]
+        .iter()
+        .any(|e| lower.ends_with(e))
 }
 
 #[cfg(test)]

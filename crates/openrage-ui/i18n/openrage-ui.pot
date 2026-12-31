@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 22:27+0000\n"
+"POT-Creation-Date: 2026-12-31 00:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -7150,18 +7150,20 @@ msgid ""
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:297
-msgid "This format is written only where it can be read back."
-msgstr ""
-
-#: crates/openrage-ui/ui/components/file_texts.slint:298
 msgid ""
 "New shapes cannot be written into the collision dictionaries of this game."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:299
+#: crates/openrage-ui/ui/components/file_texts.slint:298
 msgid ""
 "An import for GTA VI needs the vertices in the order of the file, which only "
 "OBJ keeps."
+msgstr ""
+
+#: crates/openrage-ui/ui/components/file_texts.slint:299
+msgid ""
+"Collisions of this game are changed as XML, which keeps their bounds, "
+"materials and flags; the other formats have only the triangles."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:300

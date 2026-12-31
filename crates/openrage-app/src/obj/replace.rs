@@ -103,10 +103,10 @@ pub fn description(vpath: &str, from: &Path) -> String {
     format!("Replaced the meshes of {vpath} with {name}")
 }
 
-/// Whether the model or collision at `vpath` can be replaced, by its name. GTA V's collision dictionaries are only
-/// exported.
+/// Whether the model or collision at `vpath` can be replaced, by its name. GTA V's collision dictionaries and
+/// GTA VI's collisions are only exported.
 pub fn can_replace(vpath: &str) -> bool {
-    super::export::can_export(vpath) && ext_of(vpath) != "ybd"
+    super::export::can_export(vpath) && !matches!(ext_of(vpath).as_str(), "ybd" | "#bn")
 }
 
 /// A file of the game, read.

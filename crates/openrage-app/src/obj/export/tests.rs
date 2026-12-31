@@ -77,6 +77,7 @@ fn the_parts_of_a_vehicle_are_named_after_their_bones() {
 #[test]
 fn models_and_collisions_can_be_exported_and_nothing_else() {
     assert!(can_export("a/B.YDR") && can_export("x.wbd") && can_export("x.ybn") && can_export("x.ybd"));
+    assert!(can_export("n12_w14_31.#BN"));
     assert!(!can_export("x.ytd") && !can_export("x.#dr") && !can_export("ydr"));
 }
 

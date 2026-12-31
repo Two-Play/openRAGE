@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 22:27+0000\n"
+"POT-Creation-Date: 2026-12-31 00:35+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -7084,23 +7084,27 @@ msgstr ""
 "oder XML geschrieben."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:297
-msgid "This format is written only where it can be read back."
-msgstr "Dieses Format wird nur geschrieben, wo es sich wieder einlesen lässt."
-
-#: crates/openrage-ui/ui/components/file_texts.slint:298
 msgid ""
 "New shapes cannot be written into the collision dictionaries of this game."
 msgstr ""
 "In die Kollisions-Dictionaries dieses Spiels können keine neuen Formen "
 "geschrieben werden."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:299
+#: crates/openrage-ui/ui/components/file_texts.slint:298
 msgid ""
 "An import for GTA VI needs the vertices in the order of the file, which only "
 "OBJ keeps."
 msgstr ""
 "Ein Import für GTA VI braucht die Eckpunkte in der Reihenfolge der Datei, "
 "die nur OBJ behält."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:299
+msgid ""
+"Collisions of this game are changed as XML, which keeps their bounds, "
+"materials and flags; the other formats have only the triangles."
+msgstr ""
+"Kollisionen dieses Spiels werden als XML geändert, das ihre Teile, "
+"Materialien und Flags behält; die anderen Formate haben nur die Dreiecke."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:300
 msgid "Open the file and replace the picture there."
