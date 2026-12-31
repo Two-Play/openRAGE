@@ -124,7 +124,7 @@ fn handle(win: &PlayerWindow, state: &Shared, event: Event) {
             toggle(win, state);
         }
         Event::Picture(picture) => win.set_picture(slint::Image::from_rgba8(picture)),
-        Event::Failed(e) => win.set_error(e.into()),
+        Event::Failed(e) => win.set_error(told(e).into()),
     }
 }
 

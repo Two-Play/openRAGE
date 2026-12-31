@@ -227,13 +227,13 @@ pub(crate) fn restore_originals(ui: &AppWindow) {
     } else {
         format!("Restored {done} game files; failed: {}", failed.join("; "))
     };
-    ui.set_status(msg.into());
+    ui.set_status(told(msg).into());
     history::refresh(ui);
 }
 
 pub(crate) fn open_prompt(ui: &AppWindow, prompt: Prompt, title: &str, value: &str) {
     with_app(|a| a.prompt = Some(prompt));
-    ui.set_prompt_title(title.into());
+    ui.set_prompt_title(told(title).into());
     ui.set_prompt_value(value.into());
     ui.set_prompt_visible(true);
 }
@@ -252,7 +252,7 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
     let new_folder = with_app(|a| matches!(a.prompt, Some(Prompt::NewFolder { .. } | Prompt::DiskFolder { .. })));
     let name = if new_folder { folder_path(text) } else { valid_name(text).then(|| text.to_owned()) };
     let Some(name) = name else {
-        ui.set_status(format!("\"{text}\" is not a valid name.").into());
+        ui.set_status(told(format!("\"{text}\" is not a valid name.")).into());
         return;
     };
     let text = name.as_str();
@@ -373,7 +373,7 @@ pub(crate) fn run_archive_ops_to(
                     let message = applied_message(&description, started, applied.created);
                     match editor::check::with_lights(&message, &lights) {
                         Some(warning) => show_warning(&ui, warning),
-                        None => ui.set_status(message.into()),
+                        None => ui.set_status(told(message).into()),
                     }
                 }
                 Err(e) => show_error(&ui, format!("{description} failed: {e:#}")),
@@ -440,7 +440,7 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
         let l = a.listing.as_ref()?;
         is_archive_folder(&l.location).then(|| l.vpath.clone())
     }) else {
-        ui.set_status("Open a folder inside an archive to import files.".into());
+        ui.set_status(told("Open a folder inside an archive to import files.").into());
         return;
     };
     if let Some(files) = dropped {
@@ -480,7 +480,8 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
         let select = (ops.len() == 1).then(|| ops[0].0.rsplit('/').next().unwrap_or_default().to_owned());
         let _ = weak.upgrade_in_event_loop(move |ui| {
             if let Some(p) = problems.first() {
-                show_error(&ui, format!("Could not read {p}"));
+                let message = format!("Could not read {p}");
+                show_error(&ui, message);
             }
             if !ops.is_empty() {
                 run_archive_ops(&ui, ops, description, select);
@@ -612,11 +613,11 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     if texture_edit::read_only_textures() {
         let particles = with_app(|a| a.listing.as_ref().is_some_and(|l| browser::is_particles(&l.vpath)));
         ui.set_status(
-            if particles {
+            told(if particles {
                 "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
             } else {
                 "These textures can be viewed and extracted, not changed yet."
-            }
+            })
             .into(),
         );
         return;
@@ -625,7 +626,7 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
         return;
     };
     if action != TextureAction::Add && open.3.is_none() {
-        ui.set_status("Select a texture first.".into());
+        ui.set_status(told("Select a texture first.").into());
         return;
     }
     if mods_ui::refuse_while_writing(ui) {

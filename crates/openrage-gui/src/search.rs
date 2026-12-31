@@ -11,7 +11,7 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
         return;
     };
     let weak = ui.as_weak();
-    ui.set_index_status("Index: checking…".into());
+    ui.set_index_status(told("Index: checking…").into());
     ui.set_index_running(true);
     ui.set_index_stopped(false);
     ui.set_index_progress(-1.0);
@@ -36,7 +36,7 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
                 newest
             });
             if newest {
-                ui.set_index_status(text.into());
+                ui.set_index_status(told(text).into());
                 ui.set_index_running(false);
                 ui.set_index_stopped(stopped);
                 // The collection was stopped or failed: nobody is to wait for it.
@@ -53,7 +53,7 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
     let status = |text: String, progress: f32| {
         if !cancel.load(Ordering::Relaxed) {
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                ui.set_index_status(text.into());
+                ui.set_index_status(told(text).into());
                 ui.set_index_progress(progress);
             });
         }
@@ -127,7 +127,7 @@ fn run_index_update(
     let status = |text: String, progress: f32| {
         if !cancel.load(Ordering::Relaxed) {
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                ui.set_index_status(text.into());
+                ui.set_index_status(told(text).into());
                 ui.set_index_progress(progress);
             });
         }
@@ -199,7 +199,7 @@ pub(crate) fn stop_index_update(ui: &AppWindow) {
     });
     if running.is_some() {
         openrage_app::rpf9::stop_background();
-        ui.set_index_status("Index: stopping…".into());
+        ui.set_index_status(told("Index: stopping…").into());
         ui.set_index_running(false);
     }
 }
@@ -251,7 +251,7 @@ pub(crate) fn search_then(
 /// Searches and lists the results in the main window's file list.
 pub(crate) fn start_search(ui: &AppWindow, query: String, record: bool) {
     let counter = with_app(|a| Arc::clone(&a.search_generation));
-    ui.set_status(format!("Searching for \"{query}\"…").into());
+    ui.set_status(told(format!("Searching for \"{query}\"…")).into());
     search_then(ui, query, counter, move |ui, query, found, ms| match found {
         Ok((results, complete)) => show_search_results(ui, query, results, complete, ms, record),
         Err(e) => show_error(ui, format!("Search failed: {e}")),
@@ -345,10 +345,10 @@ pub(crate) fn apply_folder_diff(ui: &AppWindow, vpath: &str, diff: Option<rage_m
 pub(crate) fn start_changes(ui: &AppWindow, record: bool) {
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     if rage_mods::mods_dir(&game_dir).is_none() {
-        ui.set_status(format!("This game has no {} folder.", overlay_name()).into());
+        ui.set_status(told(format!("This game has no {} folder.", overlay_name())).into());
         return;
     }
-    ui.set_status("Comparing mods with the original files…".into());
+    ui.set_status(told("Comparing mods with the original files…").into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -357,7 +357,7 @@ pub(crate) fn start_changes(ui: &AppWindow, record: bool) {
             if last.elapsed() > Duration::from_millis(150) {
                 last = Instant::now();
                 let msg = format!("Comparing {}/{n}: {p}", i + 1);
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
             }
         });
         // GTA IV: changes made to the game's own files, marked by a leading `!`.

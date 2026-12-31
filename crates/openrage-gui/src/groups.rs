@@ -190,7 +190,7 @@ pub(crate) fn selection_summary(a: &App) -> String {
 
 /// Shows the selection's summary in the status bar.
 pub(crate) fn show_selection(ui: &AppWindow) {
-    ui.set_selection_summary(with_app(|a| selection_summary(a)).into());
+    ui.set_selection_summary(told(with_app(|a| selection_summary(a))).into());
 }
 
 /// Hands the window the groups and the lines of both views.

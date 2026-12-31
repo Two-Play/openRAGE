@@ -107,7 +107,7 @@ pub(super) fn write(ui: &AppWindow, (game_dir, keys, ytd, _): OpenDictionary, pi
                 return;
             }
         };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(writing.into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(writing).into()));
         let started = Instant::now();
         let result = openrage_app::textures::edit_textures(&game_dir, keys, &owner, &[edit]);
         let _ = weak.upgrade_in_event_loop(move |ui| show_written(&ui, &result, started, &ytd));

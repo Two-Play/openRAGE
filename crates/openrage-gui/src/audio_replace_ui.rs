@@ -350,7 +350,7 @@ pub(crate) fn replace_selected(ui: &AppWindow) {
     let id = with_app(|a| a.listing.as_ref()?.items.get(a.selected?).and_then(sound_id));
     match id {
         Some(id) => pick_replacement(ui, opened, id),
-        None => ui.set_status("Select a sound first.".into()),
+        None => ui.set_status(told("Select a sound first.").into()),
     }
 }
 
@@ -430,7 +430,7 @@ fn offer_opened(ui: &AppWindow, opened: &Opened, to: WavsTo, source: Source) {
 pub(crate) fn delete(ui: &AppWindow, opened: &Opened, ids: Vec<u32>) {
     let (Some(game_dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
     if ids.is_empty() {
-        return ui.set_status("Select a sound first.".into());
+        return ui.set_status(told("Select a sound first.").into());
     }
     let vpath = opened.vpath.clone();
     let weak = ui.as_weak();
@@ -533,7 +533,7 @@ pub(crate) fn offer_entry(ui: &AppWindow, vpath: &str, name: &str, source: Sourc
             let target = AwcTarget { vpath: vpath.to_owned(), name: name.to_owned(), place, to: WavsTo::Named(None) };
             offer(ui, target, source);
         }
-        Some(Err(reason)) => ui.set_status(reason.into()),
+        Some(Err(reason)) => ui.set_status(told(reason).into()),
         None => {}
     }
 }
@@ -599,13 +599,13 @@ fn show(ui: &AppWindow, game_dir: &Path, target: AwcTarget, replaced: Replaced) 
         Err(reason) => reason.clone(),
     };
     let (title, lines) = describe(&target, &replaced);
-    ui.set_drop_title(title.into());
-    ui.set_drop_names(lines.into());
-    ui.set_drop_here_path(offer.here.shown.clone().into());
+    ui.set_drop_title(told(title).into());
+    ui.set_drop_names(told(lines).into());
+    ui.set_drop_here_path(told(&offer.here.shown).into());
     ui.set_drop_here_note(here_note.into());
     ui.set_drop_here_ok(offer.here.target.is_ok());
     ui.set_drop_mods_path(offer.mods.shown.clone().into());
-    ui.set_drop_mods_note(mods_note.into());
+    ui.set_drop_mods_note(told(mods_note).into());
     ui.set_drop_mods_ok(offer.mods.target.is_ok());
     let what = match replaced.changes.as_slice() {
         [one] => format!("a sound of {} with {}", target.name, one.source),

@@ -49,7 +49,7 @@ pub fn next(w: &slint::Weak<ViewerWindow>, state: &SharedState) {
     let (level, mut loaded) = match next_level(&win, state) {
         Ok(found) => found,
         Err(text) => {
-            win.set_texture_status(text.into());
+            win.set_texture_status(crate::told(text).into());
             return;
         }
     };

@@ -76,7 +76,7 @@ pub(crate) fn extract_as(ui: &AppWindow, format: &str) {
         Selection::Inside if conversions.textures.is_some() => {
             export_textures(ui, conversions.textures == Some(batch::TextureFormat::Png));
         }
-        _ => ui.set_status("Select what to extract first.".into()),
+        _ => ui.set_status(told("Select what to extract first.").into()),
     }
 }
 
@@ -94,7 +94,7 @@ fn run(ui: &AppWindow, paths: Vec<String>, conversions: Conversions) {
     let Some(source) =
         with_app(|a| Some(Source { game_dir: a.game_dir.clone()?, keys: a.keys.clone(), overlay: a.overlay }))
     else {
-        return ui.set_status("Open a game folder first.".into());
+        return ui.set_status(told("Open a game folder first.").into());
     };
     let title = text("Export to folder");
     let weak = ui.as_weak();
@@ -122,7 +122,7 @@ fn extract_into(
             if last.elapsed() > Duration::from_millis(100) {
                 last = Instant::now();
                 let msg = progress_text(&step);
-                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(told(msg).into()));
             }
         });
         let msg = match result {

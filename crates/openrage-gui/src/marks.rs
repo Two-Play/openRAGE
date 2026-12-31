@@ -179,7 +179,7 @@ pub(crate) fn show(ui: &AppWindow, announce: bool) {
         ui.set_can_extract(true);
     }
     if announce {
-        ui.set_status(format!("{} selected", plural(shown.count)).into());
+        ui.set_status(told(plural(shown.count) + " selected").into());
     }
 }
 

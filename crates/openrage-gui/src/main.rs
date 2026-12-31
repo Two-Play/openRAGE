@@ -342,7 +342,7 @@ fn show_indexing_progress(ui: &AppWindow) {
                 String::new()
             }
         };
-        let _ = status.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
+        let _ = status.upgrade_in_event_loop(move |ui| ui.set_status(crate::told(text).into()));
     }));
 }
 
@@ -451,9 +451,9 @@ fn step_text(step: Option<(String, u64, u64)>) -> (String, f32) {
     match step {
         Some((label, done, total)) if total > 0 => {
             let percent = done.min(total) * 100 / total;
-            (format!("{label} {}/{total} · {percent} %", (done + 1).min(total)), done as f32 / total as f32)
+            (format!("{} {}/{total} · {percent} %", told(label), (done + 1).min(total)), done as f32 / total as f32)
         }
-        Some((label, _, _)) => (format!("{label}…"), -1.0),
+        Some((label, _, _)) => (format!("{}…", told(label)), -1.0),
         None => (String::new(), -1.0),
     }
 }

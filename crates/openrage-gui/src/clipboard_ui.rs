@@ -122,7 +122,7 @@ pub(crate) fn take(ui: &AppWindow, cut: bool) {
         (!vpaths.is_empty()).then_some((source, vpaths, on_disk))
     });
     let Some((source, vpaths, on_disk)) = picked else {
-        return ui.set_status("Select files or folders first.".into());
+        return ui.set_status(told("Select files or folders first.").into());
     };
     let text = vpaths.join("\n");
     let what = match vpaths.as_slice() {
@@ -136,7 +136,7 @@ pub(crate) fn take(ui: &AppWindow, cut: bool) {
     });
     let offered = with_board(|b| b.files()).unwrap_or_default();
     let status = if cut { format!("Cut {what}: paste to move") } else { format!("Copied {what}") };
-    ui.set_status(status.into());
+    ui.set_status(told(status).into());
     // Not into the user's cache folder from tests.
     let extract = !cut && on_disk.is_none() && !cfg!(test);
     HELD.with(|h| *h.borrow_mut() = Some(Held { clip: clip.clone(), cut, what, text: text.clone(), offered }));
@@ -252,19 +252,19 @@ fn open_game() -> Option<Open> {
 /// Paste: puts what was copied into the folder shown. Asks first when files are replaced, or when the folder is
 /// one of the game itself.
 pub(crate) fn paste(ui: &AppWindow) {
-    let Some(open) = open_game() else { return ui.set_status("Open a game first.".into()) };
+    let Some(open) = open_game() else { return ui.set_status(told("Open a game first.").into()) };
     let place = with_app(|a| a.listing.as_ref().and_then(|l| drop_ui::place_of(l, folder_of(&open.game_dir)).ok()));
     let Some(place) = place else {
-        return ui.set_status("Open a folder, or a folder inside an archive, to paste into it.".into());
+        return ui.set_status(told("Open a folder, or a folder inside an archive, to paste into it.").into());
     };
     if !ui.get_edit_mode() {
-        return ui.set_status("Unlock editing to paste files.".into());
+        return ui.set_status(told("Unlock editing to paste files.").into());
     }
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
     let Some((clip, cut, what)) = clip_to_paste() else {
-        return ui.set_status("There are no copied files to paste.".into());
+        return ui.set_status(told("There are no copied files to paste.").into());
     };
     let game = drop_ui::game_kind(&open.game_dir);
     let offer = drop_ui::offer(&game, &place, &drop_ui::mods_shown(&open.game_dir, &place, game.overlay));
@@ -386,7 +386,7 @@ fn pasted(ui: &AppWindow, place: &Place, job: &Job, current: &str, message: &str
     if job.sounds {
         sound_window::reload();
     }
-    ui.set_status(message.into());
+    ui.set_status(told(message).into());
 }
 
 fn message(description: &str, started: Instant, done: &Pasted) -> String {

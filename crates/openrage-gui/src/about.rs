@@ -84,7 +84,7 @@ fn bug_report_url() -> String {
 /// Opens `url` in the browser; when that fails, the status bar names `what` and its address.
 fn open_link(ui: &AppWindow, url: &str, what: &str) {
     if let Err(e) = openrage_app::licenses::open_url(url) {
-        ui.set_status(format!("Cannot open the browser: {e} — {what} is at {url}").into());
+        ui.set_status(told(format!("Cannot open the browser: {e} — {what} is at {url}")).into());
     }
 }
 

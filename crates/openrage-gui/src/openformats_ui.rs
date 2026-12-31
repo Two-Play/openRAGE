@@ -54,7 +54,7 @@ pub(crate) fn export(ui: &AppWindow, vpath: String) {
     if let ToExport::Audio(awc) = &file
         && awc.stream_format.is_some()
     {
-        return show_error(ui, format!("{name}: {}", rage_formats::oac::OacError::StreamExport));
+        return show_error(ui, format!("Cannot export {name}: {}", rage_formats::oac::OacError::StreamExport));
     }
     let title = export_title(Format::OpenFormats);
     let weak = ui.as_weak();
@@ -107,7 +107,7 @@ pub(crate) fn import(ui: &AppWindow) {
                     format!("Imported {file_name} into {name} ({})", imported.notes.join("; ")),
                     Some(name),
                 ),
-                None => ui.set_status(format!("{file_name} is the same as {name}; nothing changed").into()),
+                None => ui.set_status(told(format!("{file_name} is the same as {name}; nothing changed")).into()),
             },
             Err(e) => show_error(&ui, format!("Cannot import {file_name} onto {name}: {e:#}")),
         });

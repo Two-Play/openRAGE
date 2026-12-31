@@ -741,7 +741,7 @@ fn export_picture(win: &ViewerWindow, st: &State, main: slint::Weak<AppWindow>) 
             let name = win.get_heading().to_string();
             crate::save_png_image(&straight(&img), name, main, report(&win.as_weak()));
         }
-        None => win.set_status("No graphics card to render the picture.".into()),
+        None => win.set_status(crate::told("No graphics card to render the picture.").into()),
     }
 }
 
@@ -793,14 +793,16 @@ fn anim_open(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) {
     }
     let Some(vpath) = s.borrow().results.get(i as usize).cloned() else { return };
     if !vpath.contains('/') {
-        win.set_anim_status(format!("{vpath} is linked to this model, but it is not in the game's files.").into());
+        win.set_anim_status(
+            crate::told(format!("{vpath} is linked to this model, but it is not in the game's files.")).into(),
+        );
         return;
     }
-    win.set_anim_status(format!("Loading {vpath} …").into());
+    win.set_anim_status(crate::told(format!("Loading {vpath} …")).into());
     let source = s.borrow().sources.get(i as usize).map(|f| format!("From {f} · ")).unwrap_or_default();
     match crate::load_clip_dictionary(&vpath) {
         Ok(dict) => show_clip_dictionary(&win, s, &vpath, dict, &source),
-        Err(e) => win.set_anim_status(format!("Cannot read {vpath}: {e:#}").into()),
+        Err(e) => win.set_anim_status(crate::told(format!("Cannot read {vpath}: {e:#}")).into()),
     }
 }
 
@@ -819,7 +821,7 @@ fn show_clip_dictionary(win: &ViewerWindow, s: &SharedState, vpath: &str, dict: 
     // is interpolated between values every 64 frames.
     let rdr2 = dict.animations.iter().any(|a| a.flags != 0);
     let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };
-    win.set_anim_status(format!("{source}{} clips · {vpath}{note}", dict.clips.len()).into());
+    win.set_anim_status(crate::told(format!("{source}{} clips · {vpath}{note}", dict.clips.len())).into());
     s.borrow_mut().anim = Some(AnimState {
         dict: Arc::new(dict),
         clip: None,
@@ -866,10 +868,10 @@ fn bind_clip(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) -> bool {
     if let Some(win) = w.upgrade() {
         win.set_anim_clip(i);
         if moved == 0 {
-            win.set_anim_status(if of_bones { OTHER_SKELETON } else { NO_BONES }.into());
+            win.set_anim_status(crate::told(if of_bones { OTHER_SKELETON } else { NO_BONES }).into());
         } else {
             let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };
-            win.set_anim_status(format!("{}{moved} bones animated{note}", a.source).into());
+            win.set_anim_status(crate::told(format!("{}{moved} bones animated{note}", a.source)).into());
         }
     }
     true
@@ -929,7 +931,7 @@ fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: O
         state.borrow_mut().results = vec![ycd.clone()];
         match dict {
             Ok(dict) => show_clip_dictionary(win, state, &ycd, dict, ""),
-            Err(e) => win.set_anim_status(format!("Cannot read {ycd}: {e:#}").into()),
+            Err(e) => win.set_anim_status(crate::told(format!("Cannot read {ycd}: {e:#}")).into()),
         }
         win.invoke_anim_select(best_clip_index(win, state) as i32);
         win.set_panel_tab(ANIMATION_TAB);
@@ -960,7 +962,7 @@ fn change_outfit(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, outf
     let Some(ped) = state.borrow().model().and_then(|m| m.loaded.ped.clone()) else { return };
     let Some(game) = crate::game_dir() else { return };
     if let Some(win) = w.upgrade() {
-        win.set_outfit_status(format!("Loading outfit {outfit} …").into());
+        win.set_outfit_status(crate::told(format!("Loading outfit {outfit} …")).into());
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -991,7 +993,7 @@ fn change_outfit(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, outf
                 }
                 render(&w, &s);
             }
-            Err(e) => win.set_outfit_status(format!("Cannot load outfit {outfit}: {e:#}").into()),
+            Err(e) => win.set_outfit_status(crate::told(format!("Cannot load outfit {outfit}: {e:#}")).into()),
         }
     });
 }
@@ -1067,7 +1069,7 @@ fn load_collision(win: &ViewerWindow, st: &mut State) {
     let path = win.get_path().to_string();
     let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     let loaded = game_dir.and_then(|g| openrage_app::models::load_collision(&g, keys, &path).ok());
-    win.set_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
+    win.set_status(if loaded.is_some() { "".into() } else { crate::told("This model has no collision.").into() });
     st.collision = Some(loaded.map(|model| Arc::new(crate::model_preview(model))));
 }
 
@@ -1109,7 +1111,7 @@ fn anim_search_rows(win: &ViewerWindow, state: &SharedState, text: &str) {
         })
         .collect();
     win.set_anim_status(if found.is_empty() {
-        format!("No clip dictionaries match \"{text}\" (the search index may still be building).").into()
+        crate::told(format!("No clip dictionaries match \"{text}\" (the search index may still be building).")).into()
     } else {
         "".into()
     });

@@ -529,7 +529,7 @@ pub(crate) fn view(w: &Wizard) -> OivCreateView {
         can_back: w.step.back(w.source).is_some(),
         can_next: w.can_next(),
         running: w.running,
-        error: w.error.as_str().into(),
+        error: crate::told(&w.error).into(),
     }
 }
 

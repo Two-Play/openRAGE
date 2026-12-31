@@ -239,10 +239,10 @@ impl LoadProgress {
         let label = self.label.lock().map(|l| l.clone()).unwrap_or_default();
         let (done, total) = (self.done.load(Ordering::Relaxed), self.total.load(Ordering::Relaxed));
         if total > 0 && !label.is_empty() {
-            win.set_load_text(format!("{label} {done}/{total}").into());
+            win.set_load_text(format!("{} {done}/{total}", crate::told(&label)).into());
             win.set_load_progress(done as f32 / total as f32);
         } else {
-            win.set_load_text(label.clone().into());
+            win.set_load_text(crate::told(&label).into());
             win.set_load_progress(-1.0);
         }
         !label.is_empty()
@@ -440,7 +440,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
     let name = cut_path.rsplit('/').next().unwrap_or(&cut_path).to_owned();
     win.set_heading(name.into());
     win.set_path(cut_path.clone().into());
-    win.set_status("Loading the actors' models and the animation …".into());
+    win.set_status(crate::told("Loading the actors' models and the animation …").into());
     let state: Rc<RefCell<Option<State>>> = Rc::new(RefCell::new(None));
     wire(&win, &state);
     wire_picture(&win, ui.as_weak());
@@ -477,7 +477,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
                 progress.set("", 0, 0);
                 win.set_loading(false);
                 log::error!("Cannot load the cutscene: {e:#}");
-                win.set_status(format!("Cannot load the cutscene: {e:#}").into());
+                win.set_status(crate::told(format!("Cannot load the cutscene: {e:#}")).into());
             }
         });
     });
@@ -745,7 +745,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
     let (instances, unknown_effects) = place_effects(&dict, &actors, &actor_of, &effects);
     let (lo, hi) = stage_bounds(&dict, &actors);
     let status = loaded_status(actors.len(), missing, instances.len(), unknown_effects, &problems);
-    win.set_status(status.into());
+    win.set_status(crate::told(status).into());
     win.set_loading(false);
     win.set_has_camera(camera_clip.is_some());
     let has_lights = !cut.lights.is_empty() || !light_clips.is_empty();
@@ -995,9 +995,9 @@ fn load_surroundings(
                             .collect();
                     }
                     win.set_surroundings(1);
-                    win.set_status(format!("{status} · {objects} map objects around it").into());
+                    win.set_status(crate::told(format!("{status} · {objects} map objects around it")).into());
                 }
-                Err(e) => win.set_status(format!("{status} · no surroundings: {e:#}").into()),
+                Err(e) => win.set_status(crate::told(format!("{status} · no surroundings: {e:#}")).into()),
             }
             render_frame(&win, &state);
         });
@@ -1341,7 +1341,7 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     win.set_heading(name.clone().into());
     win.set_path(vpath.clone().into());
     win.set_timeline(false);
-    win.set_status("Reading the map …".into());
+    win.set_status(crate::told("Reading the map …").into());
     let state: Shared = Rc::new(RefCell::new(None));
     wire(&win, &state);
     wire_picture(&win, ui.as_weak());
@@ -1387,7 +1387,7 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
                 }
                 Err(e) => {
                     log::error!("Cannot show the map: {e:#}");
-                    win.set_status(format!("Cannot show the map: {e:#}").into());
+                    win.set_status(crate::told(format!("Cannot show the map: {e:#}")).into());
                 }
             }
         });
@@ -1627,7 +1627,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     if scene.missing > 0 {
         status.push_str(&format!(" · {} without a model", scene.missing));
     }
-    win.set_status(status.into());
+    win.set_status(crate::told(status).into());
     let object_shown = vec![true; surroundings.len()];
     // GTA VI's are its farthest level, which its stream keeps itself.
     let lasting = if scene.around.is_some() { surroundings.clone() } else { Vec::new() };
@@ -1690,7 +1690,7 @@ fn start_streams(
         start_stream(win, state, Whole::new(lod), far);
     }
     if let Some((around, start)) = around {
-        win.set_status("Loading the map around the camera …".into());
+        win.set_status(crate::told("Loading the map around the camera …").into());
         win.set_can_export(true);
         fly_from(win, state, start);
         start_stream(win, state, around, HashMap::new());
@@ -1755,7 +1755,7 @@ fn show_stream(win: &SceneWindow, drawn: Drawn, shared: Arc<Drawn>, more: bool) 
     if let Some(st) = state.borrow_mut().as_mut() {
         let objects: usize = drawn.iter().map(|(.., places)| places.len()).sum();
         let loading = if more { " · loading details …" } else { "" };
-        win.set_status(format!("{objects} objects · {} models{loading}", drawn.len()).into());
+        win.set_status(crate::told(format!("{objects} objects · {} models{loading}", drawn.len())).into());
         st.surroundings = drawn;
         st.surroundings.extend(st.lasting.iter().cloned());
         if let Some((_, painted)) = &mut st.painter {

@@ -91,7 +91,7 @@ pub(crate) fn show_error(ui: &AppWindow, msg: String) {
 /// Like [`show_error`], for what was done but is worth a look.
 pub(crate) fn show_warning(ui: &AppWindow, msg: String) {
     log::warn!("{msg}");
-    let msg = SharedString::from(msg);
+    let msg = SharedString::from(told(&msg));
     ui.set_status_warning(msg.clone());
     ui.set_status(msg);
 }

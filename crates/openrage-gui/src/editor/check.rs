@@ -123,7 +123,7 @@ impl Check {
                 && check.now(&win)
                 && win.get_status() == text(NOT_SAVED)
             {
-                win.set_status(super::status_line(&check.doc.borrow()).into());
+                win.set_status(crate::told(super::status_line(&check.doc.borrow())).into());
             }
         });
     }

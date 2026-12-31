@@ -95,7 +95,7 @@ fn write(ui: &AppWindow, win: &TextureWindow, target: Target, change: Change) ->
         return None;
     }
     if mods_ui::refuse_while_writing(ui) {
-        win.set_status(mods_ui::WAIT_FOR_TASK.into());
+        win.set_status(crate::told(mods_ui::WAIT_FOR_TASK).into());
         return None;
     }
     let game = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone())));
@@ -108,7 +108,7 @@ fn write(ui: &AppWindow, win: &TextureWindow, target: Target, change: Change) ->
         Change::Files(_) | Change::Replace(..) => "Converting the pictures…".to_owned(),
         _ => "Writing the changed dictionary…".to_owned(),
     };
-    win.set_status(status.as_str().into());
+    win.set_status(crate::told(status.as_str()).into());
     win.set_busy(true);
     set_busy(ui, true, status);
     let owner = browser::texture_owner(&target.vpath).to_owned();
@@ -145,7 +145,7 @@ fn done(
     started: Instant,
     select: Option<String>,
 ) {
-    let mut message = told(&written_message(result, started));
+    let mut message = told(written_message(result, started));
     set_busy(ui, false, String::new());
     if result.is_ok() && !target.on_disk {
         // The change lives in the mods folder: show the game as it sees itself.
@@ -164,12 +164,12 @@ fn done(
         refresh_undo(ui);
         message = noted(message);
     }
-    ui.set_status(message.as_str().into());
+    ui.set_status(crate::told(message.as_str()).into());
     let open = OPEN
         .with(|o| o.borrow().iter().find(|(i, ..)| *i == target.id).map(|(_, w, s)| (w.clone_strong(), Rc::clone(s))));
     let Some((win, state)) = open else { return };
     win.set_busy(false);
-    win.set_status(message.into());
+    win.set_status(crate::told(message).into());
     if result.is_ok() {
         win.set_renaming(false);
         let kept = select.or_else(|| picked(&win, &state));

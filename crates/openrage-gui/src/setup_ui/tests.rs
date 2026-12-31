@@ -87,7 +87,7 @@ fn the_hint_of_a_folder_without_a_game_names_what_it_must_hold() {
     let ui = main_window();
     ui.set_setup_game_dir(dir.path().display().to_string().into());
     show_folder_hint(&ui);
-    assert_eq!(ui.get_setup_log(), format!("No supported game in {}. {NO_GAME}", dir.path().display()));
+    assert_eq!(ui.get_setup_log(), no_game(dir.path()));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn running_the_setup_on_a_folder_without_a_game_explains_what_is_missing() {
     let ui = main_window();
     ui.set_setup_game_dir(dir.path().display().to_string().into());
     run_setup(&ui);
-    assert_eq!(ui.get_setup_log(), format!("No supported game in {}. {NO_GAME}", dir.path().display()));
+    assert_eq!(ui.get_setup_log(), no_game(dir.path()));
     assert!(!ui.get_setup_running());
 }
 

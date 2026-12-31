@@ -64,7 +64,7 @@ pub(crate) fn ask(ui: &AppWindow) {
         return;
     }
     if !ui.get_edit_mode() {
-        ui.set_status("Unlock editing to move files to the trash.".into());
+        ui.set_status(told("Unlock editing to move files to the trash.").into());
         return;
     }
     let (t, game, mods) = with_app(|a| {
@@ -72,7 +72,7 @@ pub(crate) fn ask(ui: &AppWindow) {
         (targets(a), a.game_dir.clone(), mods)
     });
     if t.paths.is_empty() {
-        ui.set_status("Nothing on disk to move to the trash.".into());
+        ui.set_status(told("Nothing on disk to move to the trash.").into());
         return;
     }
     if let Some(reason) = t.paths.iter().find_map(|p| disk_edit::locked(p)) {
@@ -119,7 +119,7 @@ pub(crate) fn finish(ui: &AppWindow, outcome: &Outcome) {
         navigate_now(ui, &current, false);
     }
     match outcome.failed.first() {
-        None => ui.set_status(format!("Moved {} item(s) to the trash", outcome.moved).into()),
+        None => ui.set_status(told(format!("Moved {} item(s) to the trash", outcome.moved)).into()),
         Some((path, e)) => show_error(ui, failure(outcome, path, e)),
     }
 }

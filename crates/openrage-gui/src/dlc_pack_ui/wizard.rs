@@ -388,7 +388,7 @@ pub(crate) fn view(w: &Wizard) -> DlcPackView {
         can_back: w.step.back(w.kind, w.package()).is_some(),
         can_next: w.can_next(),
         running: w.running,
-        error: w.error.as_str().into(),
+        error: crate::told(&w.error).into(),
     }
 }
 
@@ -401,16 +401,18 @@ pub(crate) fn created_message(name: &str, created: &CreatedPack, dest: &Destinat
         }
         _ => format!("Created DLC pack {name}: {path} ({files} file(s), {size})"),
     };
-    msg.push_str(match (dest, created.listed, asked_list) {
+    msg = crate::told(msg);
+    msg.push_str(&crate::told(match (dest, created.listed, asked_list) {
         (Destination::Package { .. }, true, _) => "; installing it adds the pack to dlclist.xml",
         (Destination::Package { .. }, false, _) => "; installing it leaves dlclist.xml as it is",
         (Destination::Folder(_), ..) => " — outside the game folder, so it is not shown here",
         (Destination::Game, true, _) => "; added to dlclist.xml",
         (Destination::Game, false, true) => "; dlclist.xml already lists it",
         (Destination::Game, false, false) => "; not added to dlclist.xml, so the game does not load it yet",
-    });
+    }));
     if !created.warnings.is_empty() {
-        msg.push_str(&format!(" — {} warning(s): {}", created.warnings.len(), created.warnings.join("; ")));
+        let warnings = format!(" — {} warning(s): {}", created.warnings.len(), created.warnings.join("; "));
+        msg.push_str(&crate::told(warnings));
     }
     msg
 }
