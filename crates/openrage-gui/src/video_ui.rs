@@ -172,7 +172,7 @@ fn preview_event(ui: &AppWindow, event: Event, mut meta: Meta) {
         }
         Event::Sound(pcm, error) => {
             if let Some(e) = error {
-                ui.set_status(format!("The sound of this video cannot be read: {e}").into());
+                ui.set_status(told(format!("The sound of this video cannot be read: {e}")).into());
             }
             with_app(|a| {
                 a.sound = Some(Arc::new(pcm));

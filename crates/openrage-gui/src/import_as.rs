@@ -127,7 +127,7 @@ pub(crate) fn import_file(ui: &AppWindow, vpath: String, how: ImportAs, file: Pa
         ImportAs::Text => Vec::new(),
     };
     match edited {
-        Ok(None) => ui.set_status(told(&format!("{source} says the same as {name}; nothing changed")).into()),
+        Ok(None) => ui.set_status(told(format!("{source} says the same as {name}; nothing changed")).into()),
         Ok(Some(data)) => {
             let weak = ui.as_weak();
             save_file(ui, vpath, data, format!("Imported {source} into {name}"), move |result| {
@@ -135,7 +135,7 @@ pub(crate) fn import_file(ui: &AppWindow, vpath: String, how: ImportAs, file: Pa
                 match result {
                     Ok(message) => match editor::check::with_lights(&message, &lights) {
                         Some(warning) => show_warning(&ui, warning),
-                        None => ui.set_status(message.into()),
+                        None => ui.set_status(told(message).into()),
                     },
                     Err(e) => show_error(&ui, format!("Cannot import {source} into {name}: {e}")),
                 }

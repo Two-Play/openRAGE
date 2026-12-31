@@ -48,7 +48,7 @@ pub(crate) fn check_at_start(ui: &AppWindow) {
 /// Help → Check for updates… and the button in the settings.
 fn check_now(ui: &AppWindow) {
     let prereleases = with_app(|a| a.cfg.update_prereleases.unwrap_or(false));
-    ui.set_update_status("Asking GitHub…".into());
+    ui.set_update_status(told("Asking GitHub…").into());
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let result = update::check(prereleases, true);
@@ -62,8 +62,8 @@ fn check_now(ui: &AppWindow) {
                 Ok(None) => format!("OpenRAGE {} is the newest version.", Version::current()),
                 Err(e) => format!("Could not look for updates: {e:#}"),
             };
-            ui.set_update_status(status.clone().into());
-            ui.set_status(status.into());
+            ui.set_update_status(told(&status).into());
+            ui.set_status(told(status).into());
         });
     });
 }
@@ -82,14 +82,14 @@ fn offer(ui: &AppWindow, release: Release) {
     };
     ui.set_update_can_install(can_install);
     ui.set_update_state(OFFERED);
-    ui.set_update_text(text.into());
+    ui.set_update_text(told(text).into());
     FOUND.with(|f| *f.borrow_mut() = Some((release, install)));
 }
 
 fn install(ui: &AppWindow) {
     let Some((release, install)) = found() else { return };
     ui.set_update_state(INSTALLING);
-    ui.set_update_text(format!("Downloading OpenRAGE {}…", release.version).into());
+    ui.set_update_text(told(format!("Downloading OpenRAGE {}…", release.version)).into());
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let version = release.version.to_string();
@@ -99,17 +99,17 @@ fn install(ui: &AppWindow) {
             if percent != shown {
                 shown = percent;
                 let text = format!("Downloading OpenRAGE {version}… {percent} %");
-                let _ = w.upgrade_in_event_loop(move |ui| ui.set_update_text(text.into()));
+                let _ = w.upgrade_in_event_loop(move |ui| ui.set_update_text(told(text).into()));
             }
         });
         let _ = w.upgrade_in_event_loop(move |ui| match result {
             Ok(()) => {
                 ui.set_update_state(INSTALLED);
-                ui.set_update_text(format!("OpenRAGE {version} is installed: restart to use it.").into());
+                ui.set_update_text(told(format!("OpenRAGE {version} is installed: restart to use it.")).into());
             }
             Err(e) => {
                 ui.set_update_state(OFFERED);
-                ui.set_update_text(format!("OpenRAGE {version} is available.").into());
+                ui.set_update_text(told(format!("OpenRAGE {version} is available.")).into());
                 show_error(&ui, format!("Could not install the update: {e:#}"));
             }
         });
@@ -143,7 +143,7 @@ fn dismiss(ui: &AppWindow) {
 pub(crate) fn wire_update(ui: &AppWindow) {
     ui.set_update_check(with_app(|a| a.cfg.update_check.unwrap_or(true)));
     ui.set_update_prereleases(with_app(|a| a.cfg.update_prereleases.unwrap_or(false)));
-    ui.set_update_version(format!("This is OpenRAGE {}.", Version::current()).into());
+    ui.set_update_version(told(format!("This is OpenRAGE {}.", Version::current())).into());
     let w = ui.as_weak();
     ui.on_update_check_now(move || with_ui(&w, check_now));
     let w = ui.as_weak();

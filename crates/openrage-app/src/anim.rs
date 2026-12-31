@@ -6,8 +6,8 @@ use rage_formats::math::{self, Mat4};
 
 use crate::expr::Local;
 
-/// Reads a clip dictionary (`.ycd`, GTA V or RDR2; GTA IV `.wad`; GTA VI `.#cd` and `.#ad`) or a cutscene's
-/// animation (`.cut`, its sections joined), mods included.
+/// Reads a clip dictionary (`.ycd`, GTA V or RDR2; RDR2 `.yad`; GTA IV `.wad`; GTA VI `.#cd` and `.#ad`) or a
+/// cutscene's animation (`.cut`, its sections joined), mods included.
 pub fn load_clips(
     game_dir: &std::path::Path,
     keys: Option<std::sync::Arc<rage_crypto::GtaVKeys>>,
@@ -19,6 +19,10 @@ pub fn load_clips(
         Node::Gta4File(archive, id) => gta4_clips(&archive, id),
         Node::Rpf8File(rpf, i) => rpf8_clips(&rpf, i),
         Node::Rpf9File(rpf, i) => rpf9_clips(&rpf, i, vpath),
+        // On its own: changed ones of RDR2 lie beside the archives.
+        Node::PlainFile(path) if crate::textures::loose::is_resource(&path) => {
+            Ok(rage_formats::clip::parse_ycd(&crate::forms::resource(&crate::textures::loose::bytes(&path)?)?)?)
+        }
         _ => anyhow::bail!("{vpath} is not a file inside an archive"),
     }
 }
@@ -65,7 +69,7 @@ fn gta4_clips(
     Ok(rage_formats::wad::parse_wad(&archive.read_resource(id)?)?)
 }
 
-/// A `.ycd` of RDR2.
+/// A `.ycd` or `.yad` of RDR2.
 fn rpf8_clips(rpf: &rage_rpf::Rpf8, i: usize) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(entry)?)?)

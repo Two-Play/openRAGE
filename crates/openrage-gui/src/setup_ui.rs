@@ -190,11 +190,11 @@ pub(crate) fn show_folder_hint(ui: &AppWindow) {
             format!("Found {name}. Press Open to continue.")
         }
     } else if dir.is_dir() {
-        format!("No supported game in {}. {NO_GAME}", dir.display())
+        no_game(&dir)
     } else {
         format!("{} does not exist.", dir.display())
     };
-    ui.set_setup_log(hint.into());
+    ui.set_setup_log(told(hint).into());
     // The "Detected" list shows the folder above, or nothing when it is not one of them.
     let matching = ui
         .get_setup_detected()
@@ -219,7 +219,7 @@ pub(crate) fn pick_path(w: Weak<AppWindow>, file: bool, title: String, apply: fn
 pub(crate) fn download_magic(w: Weak<AppWindow>) {
     let _ = w.upgrade_in_event_loop(|ui| {
         ui.set_setup_running(true);
-        ui.set_setup_log("Downloading magic.dat from CodeWalker's repository …".into());
+        ui.set_setup_log(told("Downloading magic.dat from CodeWalker's repository …").into());
     });
     std::thread::spawn(move || {
         let result = setup::download_codewalker_magic();
@@ -232,14 +232,14 @@ pub(crate) fn download_magic(w: Weak<AppWindow>) {
                     if ui.get_setup_magic_needed() && ui.get_setup_game_dir() != "" {
                         run_setup(&ui);
                     } else {
-                        ui.set_setup_log(format!("Saved {}. Press Open to use it.", path.display()).into());
+                        ui.set_setup_log(told(format!("Saved {}. Press Open to use it.", path.display())).into());
                     }
                 }
                 Err(e) => ui.set_setup_log(
-                    format!(
+                    told(format!(
                         "Error: {e:#}\nYou can also download it in a browser from\n{}",
                         setup::CODEWALKER_MAGIC_PAGE
-                    )
+                    ))
                     .into(),
                 ),
             }
@@ -247,8 +247,13 @@ pub(crate) fn download_magic(w: Weak<AppWindow>) {
     });
 }
 
-/// What a game folder must hold.
-const NO_GAME: &str = "The folder must contain GTA5_Enhanced.exe, GTA5.exe, GTAIV.exe, RDR2.exe or game_scarlett_master.exe, or RPF9 archives of GTA VI.";
+/// Why `dir` is not taken: what a game folder must hold.
+fn no_game(dir: &Path) -> String {
+    format!(
+        "No supported game in {}. The folder must contain GTA5_Enhanced.exe, GTA5.exe, GTAIV.exe, RDR2.exe or game_scarlett_master.exe, or RPF9 archives of GTA VI.",
+        dir.display()
+    )
+}
 
 /// Leaves a setup that cannot be closed: back to the list of games when there
 /// is one, otherwise out of OpenRAGE.
@@ -288,7 +293,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
     }
     if game == Some(Game::Gta4) {
         ui.set_setup_running(true);
-        ui.set_setup_log("Looking for the archive key in GTAIV.exe…".into());
+        ui.set_setup_log(told("Looking for the archive key in GTAIV.exe…").into());
         let weak = ui.as_weak();
         std::thread::spawn(move || {
             let result = openrage_app::gta4::register(&game_dir);
@@ -308,7 +313,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                             show_error(&ui, format!("Could not save the settings: {e}"));
                         }
                     }
-                    Err(e) => ui.set_setup_log(format!("Error: {e:#}").into()),
+                    Err(e) => ui.set_setup_log(told(format!("Error: {e:#}")).into()),
                 }
             });
         });
@@ -317,17 +322,14 @@ pub(crate) fn run_setup(ui: &AppWindow) {
     let magic = Some(ui.get_setup_magic_path().trim().to_owned()).filter(|s| !s.is_empty()).map(PathBuf::from);
     if game == Some(Game::Rdr2) {
         if !register_rdr2(&game_dir) {
-            ui.set_setup_log(
-                "This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. File names are then collected from the game on first use."
-                    .into(),
-            );
+            ui.set_setup_log(told("This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. File names are then collected from the game on first use.").into());
             return;
         }
         open_without_keys(ui, game_dir);
         return;
     }
     if !matches!(game, Some(Game::Gta5(_))) {
-        ui.set_setup_log(format!("No supported game in {}. {NO_GAME}", game_dir.display()).into());
+        ui.set_setup_log(told(no_game(&game_dir)).into());
         return;
     }
     // Keys set up before that open this game: no scan, no key blob needed.
@@ -347,7 +349,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                 l.push('\n');
                 l.clone()
             };
-            let _ = weak.upgrade_in_event_loop(move |ui| ui.set_setup_log(text.into()));
+            let _ = weak.upgrade_in_event_loop(move |ui| ui.set_setup_log(told(text).into()));
         };
         let result = setup::derive_keys(&game_dir, None, magic.as_deref(), &mut |m| push(m));
         match result {

@@ -80,7 +80,10 @@ pub(crate) fn open(ui: &AppWindow, vpath: String, data: Vec<u8>) -> Result<(), S
     }));
     fill_all(&win, &mut st.borrow_mut());
     win.set_status(
-        "Pick an effect, then one of its parts, then change the numbers. Nothing is written until you save.".into(),
+        crate::told(
+            "Pick an effect, then one of its parts, then change the numbers. Nothing is written until you save.",
+        )
+        .into(),
     );
     wire(&win, ui, &st);
     // The picture of the effect moves: a step every 33 ms.
@@ -185,7 +188,7 @@ fn wire_edits(win: &ParticleWindow, st: &Rc<RefCell<State>>) {
         });
         match &edited {
             Ok(()) => new_sim(&mut st),
-            Err(e) => win.set_status(e.into()),
+            Err(e) => win.set_status(crate::told(e).into()),
         }
         fill_rows(&win, &mut st);
         edited.is_ok()
@@ -200,9 +203,9 @@ fn wire_edits(win: &ParticleWindow, st: &Rc<RefCell<State>>) {
                 win.set_copy_name(SharedString::new());
                 new_sim(&mut st);
                 fill_all(&win, &mut st);
-                win.set_status(msg.into());
+                win.set_status(crate::told(msg).into());
             }
-            Err(e) => win.set_status(format!("Cannot make the copy: {e}").into()),
+            Err(e) => win.set_status(crate::told(format!("Cannot make the copy: {e}")).into()),
         }
     });
     let s = Rc::clone(st);
@@ -215,10 +218,10 @@ fn wire_save(win: &ParticleWindow, ui: &AppWindow, st: &Rc<RefCell<State>>) {
         let (Some(win), Some(ui)) = (w.upgrade(), main.upgrade()) else { return };
         let bytes = match save_bytes(&mut s.borrow_mut()) {
             Ok(b) => b,
-            Err(e) => return win.set_status(format!("Cannot save: {e}").into()),
+            Err(e) => return win.set_status(crate::told(format!("Cannot save: {e}")).into()),
         };
         win.set_saving(true);
-        win.set_status(format!("Saving into the {} folder…", crate::write_folder()).into());
+        win.set_status(crate::told(format!("Saving into the {} folder…", crate::write_folder())).into());
         let (vpath, name) = {
             let st = s.borrow();
             (st.vpath.clone(), st.name.clone())
@@ -230,9 +233,9 @@ fn wire_save(win: &ParticleWindow, ui: &AppWindow, st: &Rc<RefCell<State>>) {
             match result {
                 Ok(msg) => {
                     win.set_modified(false);
-                    win.set_status(msg.into());
+                    win.set_status(crate::told(msg).into());
                 }
-                Err(e) => win.set_status(format!("Saving failed: {e}").into()),
+                Err(e) => win.set_status(crate::told(format!("Saving failed: {e}")).into()),
             }
         });
     });

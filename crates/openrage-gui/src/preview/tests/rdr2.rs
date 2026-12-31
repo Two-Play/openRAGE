@@ -111,19 +111,20 @@ fn text_is_shown_as_text_and_the_rest_as_bytes() {
 }
 
 #[test]
-fn files_whose_models_are_not_read_are_not_shown_as_models() {
-    let dir = Scratch::new("rdr2-unread");
+fn files_with_a_shape_are_shown_as_models() {
+    let dir = Scratch::new("rdr2-shapes");
     let path = dir.write("a.rpf", &empty_archive());
     let rpf = Arc::new(Rpf8::open_with_keys(&path, None).expect("opens"));
     let source = PreviewSource::Rpf8(rpf, 0);
     let special = |name: &str, source| {
         let it = Item { kind: ItemKind::Resource, ..browser::dir_item(name.into()) };
-        matches!(special_preview_of(&it, source), Some(SpecialPreview::Model))
+        matches!(special_preview(&it, source), Some(SpecialPreview::Model))
     };
-    for name in ["a.ynv", "a.ywr"] {
-        assert!(!special(name, Some(&source)) && special(name, None), "{name}");
+    let clips = Item { kind: ItemKind::Resource, ..browser::dir_item("a.yad".into()) };
+    assert!(matches!(special_preview(&clips, Some(&source)), Some(SpecialPreview::ClipDictionary)));
+    for name in ["a.ydr", "a.ypt", "a.ynv", "a.yvr", "a.ywr"] {
+        assert!(special(name, Some(&source)), "{name}");
     }
-    assert!(special("a.ydr", Some(&source)) && special("a.ypt", Some(&source)));
 }
 
 #[test]
@@ -143,7 +144,7 @@ fn every_type_with_an_xml_form_is_converted_in_the_archive() {
     use openrage_app::formats::{Preview, TABLE};
     let shown = TABLE.iter().filter(|r| r.games.has(Game::Rdr2) && r.preview == Preview::Xml);
     let extensions: Vec<&str> = shown.flat_map(|r| r.extensions).copied().collect();
-    assert!(extensions.len() > 8 && ["pso", "yas", "ywr"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
+    assert!(extensions.len() > 8 && ["pso", "yas", "ytyp"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
     for extension in extensions {
         let plain = PLAIN.contains(&extension);
         let file = if plain { pso() } else { dictionary_file(&["one"]) };

@@ -10,7 +10,7 @@ pub(crate) fn ask(ui: &AppWindow, action: &str) {
     let Some((what, kind)) = action.split_once('-') else { return };
     let (export, zip) = (what == "export", kind == "zip");
     if !export && !ui.get_edit_mode() {
-        ui.set_status("Unlock editing first.".into());
+        ui.set_status(told("Unlock editing first.").into());
         return;
     }
     let weak = ui.as_weak();
@@ -60,7 +60,7 @@ pub(crate) fn install(ui: &AppWindow, path: PathBuf) {
                 Ok(files) => {
                     after_mods_change(&ui, &current);
                     let note = openrage_app::gta6::install::NOT_LOADED;
-                    ui.set_status(format!("Put {files} file(s) into the mods folder — {note}").into());
+                    ui.set_status(told(format!("Put {files} file(s) into the mods folder — {note}")).into());
                 }
                 Err(e) => {
                     // Some files may be there already if writing failed on the way.

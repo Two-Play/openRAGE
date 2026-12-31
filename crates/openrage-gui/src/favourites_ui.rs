@@ -135,7 +135,7 @@ pub(crate) fn missing_answered(ui: &AppWindow, answer: i32) {
         REMOVE => {
             change(ui, |a| remove_answered(a, &f));
             mark(&f, Presence::Here);
-            ui.set_status(format!("Removed {} from the favourites", f.name).into());
+            ui.set_status(told(format!("Removed {} from the favourites", f.name)).into());
         }
         KEEP_FOLDER => {
             let label = game_label();
@@ -193,7 +193,7 @@ pub(crate) fn remove_missing(ui: &AppWindow) {
         show(ui);
         let what =
             if removed == 1 { "1 missing favourite".to_owned() } else { format!("{removed} missing favourites") };
-        ui.set_status(format!("Removed {what}").into());
+        ui.set_status(told(format!("Removed {what}")).into());
     }
 }
 
@@ -516,12 +516,12 @@ fn add_place(ui: &AppWindow, place: Place) {
             } else {
                 format!("Added {place} to the favourites in {group}")
             };
-            ui.set_status(message.into());
+            ui.set_status(told(message).into());
         }
         Some(false) => {
             save_settings(ui);
             show(ui);
-            ui.set_status(format!("{place} is a favourite already").into());
+            ui.set_status(told(format!("{place} is a favourite already")).into());
         }
         None => {}
     }
@@ -535,7 +535,7 @@ pub(crate) fn add_current(ui: &AppWindow) {
     });
     match path {
         Some(path) => add(ui, &path),
-        None => ui.set_status("Only a folder or an archive can be a favourite".into()),
+        None => ui.set_status(told("Only a folder or an archive can be a favourite").into()),
     }
 }
 
@@ -622,7 +622,7 @@ pub(crate) fn import_file(ui: &AppWindow, file: &Path) {
     save_settings(ui);
     show(ui);
     let known = if added == found { String::new() } else { format!(" ({} were favourites already)", found - added) };
-    ui.set_status(format!("Imported {added} of {found} favourites{known}").into());
+    ui.set_status(told(format!("Imported {added} of {found} favourites{known}")).into());
 }
 
 /// The settings' position of the game's favourite number `index`.

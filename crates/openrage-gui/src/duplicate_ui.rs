@@ -108,14 +108,14 @@ pub(crate) fn duplicate_tree_node(ui: &AppWindow, vpath: &str) {
 fn run_duplicate(ui: &AppWindow, vpath: &str, on_disk: bool, select: Option<String>) {
     let Some(game_dir) = game_dir() else { return };
     if !ui.get_edit_mode() {
-        return ui.set_status("Duplicating needs edit mode: unlock editing first.".into());
+        return ui.set_status(told("Duplicating needs edit mode: unlock editing first.").into());
     }
     // The context menu reaches this while another task writes.
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
     let Some(plan) = plan(&game_dir, vpath, on_disk) else {
-        return ui.set_status(format!("{vpath} has no counterpart in the {} folder.", overlay_name()).into());
+        return ui.set_status(told(format!("{vpath} has no counterpart in the {} folder.", overlay_name())).into());
     };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
     let folder = overlay_name();
@@ -129,7 +129,7 @@ fn run_duplicate(ui: &AppWindow, vpath: &str, on_disk: bool, select: Option<Stri
             match result {
                 Ok((_, created)) => {
                     drop_ui::show_copied(&ui, true, &current, select.as_deref());
-                    ui.set_status(plan.message(created, folder).into());
+                    ui.set_status(told(plan.message(created, folder)).into());
                 }
                 Err(e) => show_error(&ui, format!("Duplicating failed: {e:#}")),
             }

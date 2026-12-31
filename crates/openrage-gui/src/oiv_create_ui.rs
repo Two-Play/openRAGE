@@ -330,7 +330,7 @@ pub(crate) fn finish_save(ui: &AppWindow, path: &Path, result: anyhow::Result<u6
                 saved_message(&w.details.package_info(), path, bytes, count, w.source)
             });
             close();
-            ui.set_status(msg.unwrap_or_default().into());
+            ui.set_status(told(msg.unwrap_or_default()).into());
         }
         Err(e) => {
             log::error!("Saving OpenIV package {} failed: {e:#}", path.display());

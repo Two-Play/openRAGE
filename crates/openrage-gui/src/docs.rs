@@ -90,7 +90,7 @@ pub(crate) fn open_text_file(ui: &AppWindow, vpath: String) {
     if form || lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
         return open_editor(ui, vpath);
     }
-    ui.set_status(format!("Opening {vpath} …").into());
+    ui.set_status(told(format!("Opening {vpath} …")).into());
     let data = match read_file(ui, &vpath) {
         Ok(d) => d,
         Err(e) => return show_error(ui, format!("Cannot open {vpath}: {e:#}")),
@@ -161,7 +161,7 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         return open_script_view(ui, vpath);
     }
     if openrage_app::texttable::is_rdr2_text_table(&vpath) {
-        ui.set_status(format!("Reading {vpath} …").into());
+        ui.set_status(told(format!("Reading {vpath} …")).into());
         match editor::Document::rdr2_text_table(&vpath) {
             Ok(doc) => {
                 editor::open(ui, doc);
@@ -171,7 +171,7 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         }
         return;
     }
-    ui.set_status(format!("Opening {vpath} …").into());
+    ui.set_status(told(format!("Opening {vpath} …")).into());
     if vpath.to_ascii_lowercase().ends_with(".ypt") {
         // Red Dead Redemption 2 particle file: effects, parts and values in a window of its own.
         let opened =
@@ -233,7 +233,7 @@ pub(crate) fn script_header(s: &rage_formats::ysc::Script) -> String {
 
 /// Shows a script's disassembly in a read-only editor window.
 pub(crate) fn open_script_view(ui: &AppWindow, vpath: String) {
-    ui.set_status(format!("Disassembling {vpath} …").into());
+    ui.set_status(told(format!("Disassembling {vpath} …")).into());
     match read_script_listing(ui, &vpath) {
         Ok(text) => {
             editor::open(ui, editor::Document::script(vpath, text));
@@ -264,7 +264,7 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
 
 /// Shows a metadata file as XML in a read-only editor window.
 pub(crate) fn open_xml_view(ui: &AppWindow, vpath: String) {
-    ui.set_status(format!("Converting {vpath} to XML …").into());
+    ui.set_status(told(format!("Converting {vpath} to XML …")).into());
     match read_xml(ui, &vpath) {
         Ok(xml) => {
             xmlview::open(ui, vpath, xml);
@@ -467,7 +467,7 @@ pub(crate) fn open_with_system(ui: &AppWindow, vpath: String) {
     // Archive contents are untrusted: the system would run programs and
     // scripts instead of showing them.
     if openrage_app::plugins::is_executable(&name) {
-        ui.set_status(format!("{name} could run as a program; export it instead to look at it").into());
+        ui.set_status(told(format!("{name} could run as a program; export it instead to look at it")).into());
         return;
     }
     let result = (|| -> std::io::Result<PathBuf> {
@@ -506,7 +506,7 @@ pub(crate) fn open_with_system(ui: &AppWindow, vpath: String) {
         Ok(_) => format!("Opened a read-only copy: {}", path.display()),
         Err(e) => format!("Cannot start the system app: {e}"),
     };
-    ui.set_status(msg.into());
+    ui.set_status(told(msg).into());
 }
 
 #[cfg(test)]

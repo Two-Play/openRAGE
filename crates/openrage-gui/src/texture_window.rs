@@ -216,7 +216,7 @@ fn loaded(win: &TextureWindow, id: u64, dict: Result<(Arc<TextureDictionary>, bo
         }
         Err(e) => {
             win.set_can_change(false);
-            win.set_error(e.into());
+            win.set_error(told(e).into());
         }
     }
 }
@@ -303,7 +303,7 @@ fn pick(win: &TextureWindow, state: &Shared, row: i32) {
                     win.set_picture(image(&p));
                     win.set_has_picture(true);
                 }
-                None => win.set_picture_note(note.into()),
+                None => win.set_picture_note(crate::told(note).into()),
             }
         });
     });
@@ -368,7 +368,7 @@ fn export_into(
             let one = picked.map(|i| [i]);
             let msg = write_textures(&dict, one.as_ref().map(|i| i.as_slice()), &out, &stem, png);
             let shown = msg.clone();
-            let _ = win.upgrade_in_event_loop(move |win| win.set_status(shown.into()));
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(told(shown).into()));
             msg
         },
     )

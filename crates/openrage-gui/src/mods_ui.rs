@@ -54,7 +54,7 @@ pub(crate) fn show_history(ui: &AppWindow, record: bool) {
     set_location(ui, &vpath);
     ui.set_search_mode(true);
     ui.set_show_language(false);
-    ui.set_search_summary(summary.into());
+    ui.set_search_summary(told(summary).into());
     ui.set_tree_selected(-1);
     refresh_files(ui, None);
     show_folder_info(ui);
@@ -156,13 +156,13 @@ pub(crate) fn start_export(
 pub(crate) fn open_package(ui: &AppWindow, file: PathBuf) {
     // The window keeps the package it is installing; another one must not take its place.
     if oiv_install_ui::installing() {
-        ui.set_status("Wait until the package has been installed, then open the next one.".into());
+        ui.set_status(told("Wait until the package has been installed, then open the next one.").into());
         return;
     }
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let _ = weak.upgrade_in_event_loop(|ui| ui.set_status("Reading package…".into()));
+        let _ = weak.upgrade_in_event_loop(|ui| ui.set_status(told("Reading package…").into()));
         let result = openrage_app::oiv::Package::open(&file).and_then(|mut pkg| {
             // One of several contents is shown first; the window lists the others.
             if let Some(first) = pkg.choices(&game_dir).first() {
@@ -278,7 +278,7 @@ fn finish_install(ui: &AppWindow, name: &str, current: &str, seconds: f32, kept:
             after_mods_change(ui, current);
             ui.set_installed_notice(name.into());
             mod_loader_ui::refresh(ui);
-            ui.set_status(format!("Installed \"{name}\" in {seconds:.1}s — uninstall it from History.").into());
+            ui.set_status(told(format!("Installed \"{name}\" in {seconds:.1}s — uninstall it from History.")).into());
             // Only a long installation is worth its time.
             let seconds = if seconds >= 1.0 { format!("{seconds:.1}") } else { String::new() };
             oiv_install_ui::set_result(oiv_install_ui::Stage::Done { seconds });
@@ -287,7 +287,7 @@ fn finish_install(ui: &AppWindow, name: &str, current: &str, seconds: f32, kept:
             if kept > 0 {
                 after_mods_change(ui, current);
             }
-            ui.set_status(format!("Could not install \"{name}\": {e:#}").into());
+            ui.set_status(told(format!("Could not install \"{name}\": {e:#}")).into());
             history::refresh(ui);
             let error = openrage_app::mods::explain_error(&e);
             oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error, kept });
@@ -311,10 +311,10 @@ pub(crate) fn uninstall_selected_group(ui: &AppWindow) {
             ui.set_installed_notice(SharedString::new());
             after_mods_change(&ui, browser::HISTORY_PATH);
             ui.set_status(
-                match result {
+                told(match result {
                     Ok(done) => format!("Uninstalled \"{group}\" ({} changes undone).", done.len()),
                     Err(e) => format!("Could not uninstall \"{group}\": {e:#}"),
-                }
+                })
                 .into(),
             );
         });

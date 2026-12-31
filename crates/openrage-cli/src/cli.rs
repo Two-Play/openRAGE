@@ -439,7 +439,8 @@ pub(crate) enum Command {
         collisions: bool,
         /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr), navigation mesh
         /// (.ynv), frame filter (.yfd) and pose matcher (.ypmd) anew from its XML, unchanged and with records
-        /// changed, added and removed, and check that each reads back as written (in memory only).
+        /// changed, added and removed, and check that each reads back as written (in memory only). Of those shown in 3D, the
+        /// shape is read too.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims", "collisions"])]
         forms: bool,
     },
@@ -637,7 +638,7 @@ pub(crate) enum Command {
         #[arg(long)]
         outfit: Option<usize>,
     },
-    /// List the clips of a clip dictionary (.ycd; GTA IV .wad; GTA VI .#cd and .#ad), or the motions of a GTA VI motion dictionary (.#pm).
+    /// List the clips of a clip dictionary (.ycd; Red Dead Redemption 2 .yad; GTA IV .wad; GTA VI .#cd and .#ad), or the motions of a GTA VI motion dictionary (.#pm).
     Clips {
         /// Virtual path of the .ycd file.
         path: String,

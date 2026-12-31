@@ -203,3 +203,70 @@ fn copying_waits_for_a_task_started_while_the_dialog_was_open() {
     assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
     assert!(game_file(&s, "new.txt").is_none());
 }
+
+#[test]
+fn the_dialog_speaks_the_windows_language() {
+    let s = game_folder();
+    let ui = window_at(&s, "common.rpf/data");
+    crate::i18n::apply(&ui, Some("de"));
+    s.write("drop/pack/a.txt", b"a");
+    let files = outside(&s, &[("hello.txt", "new hello"), ("b.txt", "b"), ("c.txt", "c"), ("d.txt", "d")]);
+    let more = [s.path().join("drop/pack"), s.path().join("nothing-here")];
+    drop_on(&ui, &[files, more.to_vec()].concat());
+    assert_eq!(
+        dialog(&ui)[..4],
+        [
+            "4 Dateien und 1 Ordner (5 Dateien) kopieren",
+            "hello.txt, b.txt, c.txt, d.txt und 1 weitere — ausgelassen (weder Datei noch Ordner): nothing-here",
+            "common.rpf/data",
+            "Ändert das Archiv des Spiels selbst. Das Original wird vorher einmal kopiert; das kann eine Weile dauern und \
+             braucht so viel Platz wie das Archiv. 1 vorhandene Datei wird ersetzt.",
+        ]
+    );
+    assert_eq!(ui.get_drop_mods_note(), "1 vorhandene Datei wird ersetzt.");
+    ui.invoke_drop_copy(false);
+    let locked = ui.get_status();
+    assert!(!locked.is_empty() && !locked.contains("edit mode"), "{locked}");
+
+    navigate_now(&ui, "", true);
+    drop_on(&ui, &outside(&s, &[("common.rpf", "an archive")]));
+    assert_eq!(ui.get_drop_title(), "common.rpf kopieren");
+    assert_eq!(ui.get_drop_here_path(), "der Spielordner");
+    assert_eq!(
+        ui.get_drop_here_note(),
+        "Das würde das Spielarchiv common.rpf ersetzen; Spielarchive werden nie ersetzt."
+    );
+    let pending = with_app(|a| a.pending_drop.take()).unwrap();
+    ask(&ui, "Move 2 items".into(), "a, b".into(), pending, [0, 2]);
+    assert_eq!(ui.get_drop_title(), "2 Elemente verschieben");
+    assert_eq!(ui.get_drop_mods_note(), "2 vorhandene Dateien werden ersetzt.");
+    crate::i18n::apply(&ui, Some("en"));
+}
+
+#[test]
+fn every_place_that_is_refused_says_so_in_the_windows_language() {
+    use openrage_app::batch::Game;
+    install_app(None);
+    let ui = headless();
+    crate::i18n::apply(&ui, Some("de"));
+    let mut reasons = Vec::new();
+    for game in [Game::Rdr2, Game::Gta6, Game::Gta4] {
+        for writes_in_game in [false, true] {
+            let kind = GameKind { overlay: "mods", game, writes_in_game };
+            for in_overlay in [false, true] {
+                let folder = Place::Folder { rel: "x64".into(), in_overlay };
+                let archive = Place::Archive { vpath: "a.rpf/hash".into(), in_overlay };
+                for o in [offer(&kind, &folder, "mods"), offer(&kind, &archive, "mods")] {
+                    reasons.extend([o.here.target.err(), o.mods.target.err()].into_iter().flatten());
+                }
+            }
+        }
+    }
+    reasons.sort();
+    reasons.dedup();
+    assert_eq!(reasons.len(), 5, "{reasons:?}");
+    for reason in &reasons {
+        assert_ne!(told(reason), *reason);
+    }
+    crate::i18n::apply(&ui, Some("en"));
+}

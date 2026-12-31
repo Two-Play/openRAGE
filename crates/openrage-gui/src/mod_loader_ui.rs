@@ -16,7 +16,7 @@ fn missing() -> Option<(PathBuf, Missing)> {
 
 /// Shows or hides the hint (after the game or its files changed).
 pub(crate) fn refresh(ui: &AppWindow) {
-    ui.set_mod_loader_hint(missing().map(|(_, m)| m.hint()).unwrap_or_default().into());
+    ui.set_mod_loader_hint(told(missing().map(|(_, m)| m.hint()).unwrap_or_default()).into());
 }
 
 /// The status line while a file is downloaded.
@@ -44,7 +44,7 @@ fn install(ui: &AppWindow) {
             let text = progress_text(what, done, total);
             if text != shown {
                 shown.clone_from(&text);
-                let _ = w.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
+                let _ = w.upgrade_in_event_loop(move |ui| ui.set_status(told(text).into()));
             }
         };
         let result = mod_loader::install(&game, missing, &mut progress);
@@ -58,13 +58,13 @@ pub(crate) fn finish(ui: &AppWindow, game: &Path, result: anyhow::Result<Vec<Str
     // Before the status below: this clears it.
     set_busy(ui, false, String::new());
     match result {
-        Ok(files) if files.is_empty() => ui.set_status("Nothing was missing any more.".into()),
+        Ok(files) if files.is_empty() => ui.set_status(told("Nothing was missing any more.").into()),
         Ok(files) => ui.set_status(
-            format!(
+            told(format!(
                 "Installed {} in {} (undo removes it). The game loads the mods folder now.",
                 files.join(" and "),
                 game.display()
-            )
+            ))
             .into(),
         ),
         Err(e) => show_error(ui, format!("Could not install what loads the mods folder: {e:#}")),

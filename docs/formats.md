@@ -249,9 +249,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
 | `.ypt` | Particles | list of contents | text | its parts | text | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
-| `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
-| `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |
-| `.ywr` | Waypoint recording | XML | XML | as XML | XML | full |  |
+| `.ynv` | Navigation mesh | 3D | XML, glTF | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ytyp` | Object types | XML | XML | as XML | XML | full |  |
 | `.ych` | Occlusion data | XML | XML | as XML | XML | full |  |
@@ -261,7 +261,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
 | `.ycd` | Clip dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
-| `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
+| `.yad` | Animation dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
 | `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
 | `.yas` | Animation scene | XML | XML | as XML | XML | partial | The path of most of these files is not known, so the mod loader cannot find them: their changes only go into the game's own files. |
@@ -311,7 +311,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#tsl` | Tangent-space data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#kit` | Model kit | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#pt` | Particles | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.#bn` | Collision | 3D | glTF, XML | – | XML | partial | Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are. |
+| `.#bn` | Collision | 3D | glTF, OBJ, XML | – | XML | partial | Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are. |
 | `.#nv` | Navigation mesh | 3D | glTF | – | – | view only | The mesh is shown; it is not written. |
 | `.#sp` | Navigation points | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cov` | Cover points | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |

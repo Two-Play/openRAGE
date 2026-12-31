@@ -234,16 +234,16 @@ fn describe(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml, nodes: usiz
     if !xml.errors.is_empty() {
         summary = format!("{} unreadable parts · {summary}", xml.errors.len());
     }
-    win.set_summary(summary.into());
+    win.set_summary(crate::told(summary).into());
     let line_count = xml.text.lines().count();
-    win.set_status(format!("{nodes} structures · {line_count} lines of XML").into());
+    win.set_status(crate::told(format!("{nodes} structures · {line_count} lines of XML")).into());
     win.set_cutscene_summary(
-        format!(
+        crate::told(format!(
             "{} · stored as {} · {nodes} structures · {line_count} lines of XML{}",
             xml.root.as_deref().unwrap_or("Metadata"),
             xml.encoding.name(),
             if xml.errors.is_empty() { String::new() } else { format!(" · {} unreadable parts", xml.errors.len()) }
-        )
+        ))
         .into(),
     );
 }
@@ -338,7 +338,7 @@ fn wire_copy_actions(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Stri
     win.on_copy_text(move |t: SharedString| {
         let msg = copy(t.as_str());
         if let Some(win) = w.upgrade() {
-            win.set_status(msg.into());
+            win.set_status(crate::told(msg).into());
         }
     });
     wire_node_action(win, state, text);
@@ -350,7 +350,7 @@ fn wire_copy_actions(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Stri
             "copy-all" => copy(&t),
             _ => return,
         };
-        win.set_status(msg.into());
+        win.set_status(crate::told(msg).into());
     });
 }
 
@@ -364,13 +364,13 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
         match action.as_str() {
             "copy-values" => {
                 let values: Vec<String> = e.fields.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-                win.set_status(copy(&values.join("\n")).into());
+                win.set_status(crate::told(copy(&values.join("\n"))).into());
             }
             "copy-xml" => {
                 // From the start of the element's line, so the indentation stays even.
                 let start = t[..e.range.start].rfind('\n').map_or(0, |i| i + 1);
                 let snippet = if t[start..e.range.start].trim().is_empty() { start } else { e.range.start };
-                win.set_status(copy(&t[snippet..e.range.end]).into());
+                win.set_status(crate::told(copy(&t[snippet..e.range.end])).into());
             }
             "show-xml" => win.invoke_show_line(t[..e.range.start].matches('\n').count() as i32),
             _ => {}
@@ -491,11 +491,11 @@ fn show_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, cut: openrage_app::cu
     let props = cut.actors.iter().filter(|a| a.kind == Kind::Prop).count();
     win.set_is_cutscene(true);
     win.set_cutscene_summary(
-        format!(
+        crate::told(format!(
             "{:.1} seconds · {people} people, {vehicles} vehicles, {props} props. \
              Play animation opens the model in the viewer with its animation over the whole cutscene.",
             cut.duration
-        )
+        ))
         .into(),
     );
     let rows: Vec<CastRow> = cut
@@ -514,7 +514,7 @@ fn show_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, cut: openrage_app::cu
         let w = win.as_weak();
         win.on_play_scene(move || {
             let (Some(ui), Some(win)) = (main.upgrade(), w.upgrade()) else { return };
-            win.set_status("Finding the actors' models …".into());
+            win.set_status(crate::told("Finding the actors' models …").into());
             let models: Vec<Option<String>> = cut.actors.iter().map(|a| find_model(&a.name, a.kind)).collect();
             crate::scene::open(&ui, cut_path.clone(), cut.clone(), models);
             win.set_status(SharedString::new());
@@ -528,12 +528,12 @@ fn show_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, cut: openrage_app::cu
         let name = actor.name.to_ascii_lowercase();
         match find_model(&name, actor.kind) {
             Some(model) => {
-                win.set_status(format!("Opening {model} with the cutscene's animation …").into());
+                win.set_status(crate::told(format!("Opening {model} with the cutscene's animation …")).into());
                 crate::open_model_with_animation(&ui, model, cut_path.clone());
             }
-            None => {
-                win.set_status(format!("No model named {name} found (the search index may still be building).").into())
-            }
+            None => win.set_status(
+                crate::told(format!("No model named {name} found (the search index may still be building).")).into(),
+            ),
         }
     });
 }

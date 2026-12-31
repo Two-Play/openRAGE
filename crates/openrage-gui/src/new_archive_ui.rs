@@ -29,7 +29,7 @@ pub(crate) fn ask_here(ui: &AppWindow) {
             .then(|| l.vpath.clone())
     });
     let Some(dir) = open else {
-        return ui.set_status("Open a folder or an archive to create an archive in it.".into());
+        return ui.set_status(told("Open a folder or an archive to create an archive in it.").into());
     };
     let name = format!("new.{}", extension(game_dir().as_deref()));
     archive_ops::open_prompt(ui, archive_ops::Prompt::NewArchive { dir }, "New archive name", &name);
@@ -38,7 +38,7 @@ pub(crate) fn ask_here(ui: &AppWindow) {
 /// Creates the archive `name` (`.rpf`, for GTA IV `.img`, is added if missing) in the open folder `dir`.
 pub(crate) fn create_here(ui: &AppWindow, dir: &str, name: &str) {
     if !ui.get_edit_mode() {
-        return ui.set_status("Unlock editing first.".into());
+        return ui.set_status(told("Unlock editing first.").into());
     }
     if mods_ui::refuse_while_writing(ui) {
         return;
@@ -231,12 +231,11 @@ pub(crate) fn created_message(created: &Created, started: Option<Instant>) -> St
         ),
         None => format!("Created {}", created.path.display()),
     };
-    let mut msg = match created.mods_path() {
-        Some(_) => what,
-        None => format!("{what} — outside the game folder, so it is not shown here"),
-    };
-    if created.mods_path().is_some() && new_archive::is_img(&created.path) {
-        msg.push_str(". The game opens it once common/data/images.txt names it");
+    let mut msg = told(what);
+    if created.mods_path().is_none() {
+        msg.push_str(&told(" — outside the game folder, so it is not shown here"));
+    } else if new_archive::is_img(&created.path) {
+        msg.push_str(&told(". The game opens it once common/data/images.txt names it"));
     }
     if let Some(started) = started {
         msg.push_str(&format!(" — {:.2}s", started.elapsed().as_secs_f32()));

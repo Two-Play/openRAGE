@@ -460,3 +460,48 @@ fn the_channels_of_an_adpcm_stream_can_be_replaced_but_no_sound_added_or_deleted
         assert_eq!(ui.get_status_error(), reason);
     }
 }
+
+/// A GTA IV game whose archive has the bank `doors` with the sounds 0xAB and 0xCD.
+fn gta4_game() -> Scratch {
+    use rage_formats::ivaud::SoundFile;
+    let mut bank = SoundFile::for_writing(&crate::test_env::gta4_bank()).expect("a bank");
+    let mut other = bank.sounds[0].clone();
+    other.hash = 0xCD;
+    bank.sounds.push(other);
+    let s = Scratch::new("gta4-replace");
+    img_bytes(&s, &[("doors", &bank.write().expect("written"))]);
+    s.write("game/GTAIV.exe", b"");
+    s
+}
+
+#[test]
+fn a_sound_picked_in_an_opened_gta4_bank_is_replaced_in_the_update_folder() {
+    let s = gta4_game();
+    let game = game_path(&s);
+    let bank = "pc/models.img/doors";
+    let ui = window(&s, bank);
+    assert_eq!(listed(), ["000000ab", "000000cd"]);
+    let opened = with_app(|a| Opened::of(a.listing.as_ref().unwrap()));
+    let wav = s.write("drop/creak.wav", &tone().to_wav());
+    let target = opened.target("update", WavsTo::Sound(0xCD)).expect("target");
+    let replaced = convert(&game, None, &target, &Source::Wavs(vec![wav])).expect("converts");
+    let select = row_to_select(&target, &replaced);
+    show(&ui, &game, target, replaced);
+    assert_eq!(ui.get_drop_title(), "Replace a sound of doors with creak.wav");
+    assert!(ui.get_drop_mods_ok(), "{}", ui.get_drop_mods_note());
+    assert_eq!(ui.get_drop_mods_path(), "update/pc/models.img");
+    let before = std::fs::read(game.join("pc/models.img")).unwrap();
+    ui.invoke_drop_copy(true);
+    let sounds = || openrage_app::audio::load(&game, None, bank).ok().map(|awc| [0, 1].map(|i| awc.decode_sound(i)));
+    let lengths = || sounds().map(|s| s.map(|s| s.map_or(0, |s| s.samples.len())));
+    wait_until("the bank in the copy of the archive", || lengths() == Some([4, tone().samples.len()]));
+    assert_eq!(std::fs::read(game.join("pc/models.img")).unwrap(), before, "the game's archive is untouched");
+    // (What the event loop does then.)
+    archive_ops::show_applied(&ui, bank, select.as_deref());
+    assert!(ui.get_audio_mode_folder(), "still the bank");
+    assert_eq!((listed(), with_app(|a| a.selected)), (vec!["000000ab".to_owned(), "000000cd".to_owned()], Some(1)));
+    // From now on the opened bank is the copy: "here" is the update folder, and there is no second choice.
+    let opened = with_app(|a| Opened::of(a.listing.as_ref().unwrap()));
+    let again = opened.target("update", WavsTo::Sound(0xAB)).expect("target");
+    assert_eq!(again.place, Place::Archive { vpath: "pc/models.img".into(), in_overlay: true });
+}

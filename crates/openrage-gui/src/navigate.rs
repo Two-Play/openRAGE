@@ -165,7 +165,7 @@ fn say_opening_later(ui: &AppWindow, path: &str, counter: Arc<AtomicU64>, genera
             && let Some(ui) = weak.upgrade()
         {
             let label = if path.is_empty() { "the game folder" } else { &path };
-            ui.set_status(format!("Opening {label}…").into());
+            ui.set_status(told(format!("Opening {label}…")).into());
         }
     });
 }
@@ -450,10 +450,8 @@ pub(crate) fn mark_index(mark: Option<Mark>) -> i32 {
 }
 
 pub(crate) fn is_model_item(item: &Item) -> bool {
-    let unread = |name: &str| openrage_app::models::is_unread_in_rdr2(name) && game_label() == "RDR2";
-    let model = |name: &str| openrage_app::models::is_model(name) && !unread(name);
-    (item.kind == ItemKind::Ped || (item.kind == ItemKind::Resource && model(&item.name)))
-        && item.mark != Some(Mark::Removed)
+    let resource = item.kind == ItemKind::Resource && openrage_app::models::is_model(&item.name);
+    (item.kind == ItemKind::Ped || resource) && item.mark != Some(Mark::Removed)
 }
 
 /// Items with a large view: models, textures and images.

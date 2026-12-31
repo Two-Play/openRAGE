@@ -169,7 +169,7 @@ pub(crate) fn open_model_with_animation(ui: &AppWindow, model: String, ycd: Stri
 /// Loads a model in the background and opens it in a viewer (playing `ycd`, if given).
 pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
-    ui.set_status(format!("Opening {model} …").into());
+    ui.set_status(told(format!("Opening {model} …")).into());
     // The user opened the animation, so that is what is said to be opening.
     let loading = loading::file(ui, ycd.as_deref().unwrap_or(&model));
     let weak = ui.as_weak();
@@ -476,7 +476,7 @@ pub(crate) fn open_viewer(ui: &AppWindow) {
     if ui.get_preview_loading() {
         with_app(|a| a.pending_viewer = true);
         opens_when_loaded(ui);
-        ui.set_status("The viewer opens when the preview has loaded…".into());
+        ui.set_status(told("The viewer opens when the preview has loaded…").into());
     }
 }
 
@@ -716,11 +716,16 @@ pub(crate) fn write_picture(
 // ---------------------------------------------------------------------------
 // Animations
 
-/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`, and its animation
-/// dictionaries, `.#ad`).
+/// Whether an item is a clip dictionary (GTA IV: `.wad`), see [`is_clip_file`].
 pub(crate) fn is_clip_dictionary(item: &Item) -> bool {
     let n = item.name.to_ascii_lowercase();
-    n.ends_with(".ycd") || is_gta6_clips(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+    is_clip_file(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+}
+
+/// A clip dictionary (`.ycd`, GTA VI `.#cd`) or one that has animations only (RDR2 `.yad`, GTA VI `.#ad`), by its
+/// lower-case name.
+pub(crate) fn is_clip_file(lower: &str) -> bool {
+    lower.ends_with(".ycd") || lower.ends_with(".yad") || is_gta6_clips(lower)
 }
 
 /// A GTA VI clip dictionary (`.#cd`) or animation dictionary (`.#ad`), by its lower-case name.
@@ -764,7 +769,7 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     Ok(ClipFacts { info, models })
 }
 
-/// Selecting a `.ycd` (or `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.
+/// Selecting a `.ycd` (or `.yad`, `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.
 pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta) {
     let opened = with_app(|a| a.game_dir.is_some());
     if !opened {
@@ -773,7 +778,7 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
         return;
     }
     set_meta(ui, &info);
-    ui.set_suggest_title("Looking for fitting models…".into());
+    ui.set_suggest_title(told("Looking for fitting models…").into());
     ui.set_suggest_icon("model".into());
     ui.set_suggestions(ModelRc::default());
     ui.set_suggest_pending(true);
@@ -803,7 +808,7 @@ pub(crate) fn open_clip_dictionary(ui: &AppWindow, vpath: String) {
     if with_app(|a| a.clip_opening.as_ref().is_some_and(|o| o.vpath == vpath)) {
         return;
     }
-    ui.set_status("Looking for a model to play the animation on…".into());
+    ui.set_status(told("Looking for a model to play the animation on…").into());
     let opening = ClipOpening { vpath: vpath.clone(), _loading: loading::file(ui, &vpath) };
     with_app(|a| a.clip_opening = Some(opening));
     // Not looked at yet (a search hit is looked up in its folder first), or nothing was found: look (again).
@@ -874,11 +879,11 @@ fn show_clip_facts(ui: &AppWindow, mut info: Meta, facts: &anyhow::Result<ClipFa
         })
         .collect();
     ui.set_suggest_title(
-        if rows.is_empty() {
+        told(if rows.is_empty() {
             "No fitting models found (the search index may still be building).".to_owned()
         } else {
             format!("{} fitting models, best first — click one to play the animation", rows.len())
-        }
+        })
         .into(),
     );
     ui.set_suggestions(ModelRc::new(VecModel::from(rows)));

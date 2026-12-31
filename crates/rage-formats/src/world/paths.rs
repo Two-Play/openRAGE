@@ -1,5 +1,6 @@
 //! Paths as display meshes: path nodes (`.ynd`), vehicle recordings (`.yvr`)
-//! and waypoint recordings (`.ywr`).
+//! and waypoint recordings (`.ywr`), and navigation meshes (`.ynv`); all but the nodes also of
+//! Red Dead Redemption 2.
 //!
 //! * `.ynd` (`CPathRegionData`): nodes `0x10` (count u32 `0x18`, vehicle nodes
 //!   first, their count `0x1C`), links `0x28` (count `0x30`). A node (40 bytes)
@@ -14,7 +15,9 @@
 //!   lists are paged: item count `0x08`, parts `0x10` (pointer, count),
 //!   part count `0x20`. Vertices are 3 × u16 / 65535 × size + minimum; a
 //!   polygon (48 bytes) has flags `0x00`, index count `0x02 >> 5`, first index
-//!   `0x04`, more flags `0x24`.
+//!   `0x04`, more flags `0x24`. Red Dead Redemption 2 (u32 `0x14` is `0x10013`)
+//!   has 56 bytes for a polygon. Of its flags only water (`0x80`, as in GTA V) is
+//!   told: those polygons lie level, at the height of the lakes and rivers.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -280,6 +283,14 @@ fn nav_list(res: &Resource, list: u64, size: usize) -> Result<Vec<u8>, ResourceE
     Ok(out)
 }
 
+/// What a nav mesh of Red Dead Redemption 2 has at `0x14`.
+const YNV_RDR2: u32 = 0x1_0013;
+
+/// The surface kind of a polygon of Red Dead Redemption 2.
+fn ynv_kind_rdr2(p: &[u8; 48]) -> u8 {
+    if p[0] & 0x80 != 0 { part::WATER } else { part::GROUND }
+}
+
 /// The surface kind of a GTA V nav mesh polygon (`p` is its 48 bytes).
 fn ynv_kind(p: &[u8; 48]) -> u8 {
     let flags0 = u16::from_le_bytes([p[0], p[1]]);
@@ -301,7 +312,7 @@ fn ynv_kind(p: &[u8; 48]) -> u8 {
     }
 }
 
-/// The vertices of a GTA V nav mesh, placed in its bounding box.
+/// The vertices of a nav mesh of GTA V or Red Dead Redemption 2, placed in its bounding box.
 fn ynv_vertices(res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
     let root = Resource::ROOT;
     let size = vec3(res, root + 0x60)?;
@@ -319,9 +330,14 @@ fn ynv_vertices(res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
 }
 
 /// The corners of a GTA V nav mesh polygon that name an existing vertex.
-fn ynv_corners(p: &[u8; 48], indices: &[u16], verts: &[[f32; 3]]) -> Vec<[f32; 3]> {
+///
+/// Polygons have their corners one after the other, and the number of the first has 16 bits: in a large mesh it
+/// starts over. `next` is where the corners of the polygon before end.
+fn ynv_corners(p: &[u8; 48], next: &mut usize, indices: &[u16], verts: &[[f32; 3]]) -> Vec<[f32; 3]> {
     let count = (u16::from_le_bytes([p[2], p[3]]) >> 5) as usize;
-    let first = u16::from_le_bytes([p[4], p[5]]) as usize;
+    let written = u16::from_le_bytes([p[4], p[5]]);
+    let first = if *next as u16 == written { *next } else { written.into() };
+    *next = first + count;
     indices
         .get(first..first + count)
         .unwrap_or_default()
@@ -336,12 +352,15 @@ pub fn parse_ynv(res: &Resource) -> Result<(Drawable, Stats), ResourceError> {
     let verts = ynv_vertices(res)?;
     let indices: Vec<u16> =
         nav_list(res, res.u64(root + 0x80)?, 2)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-    let polys = nav_list(res, res.u64(root + 0x118)?, 48)?;
+    let rdr2 = res.u32(root + 0x14)? == YNV_RDR2;
+    let (size, kind_of): (usize, fn(&[u8; 48]) -> u8) = if rdr2 { (56, ynv_kind_rdr2) } else { (48, ynv_kind) };
+    let polys = nav_list(res, res.u64(root + 0x118)?, size)?;
     let mut b = Builder::default();
     let mut stats = Stats::default();
-    for p in polys.as_chunks::<48>().0 {
-        let kind = ynv_kind(p);
-        let corners = ynv_corners(p, &indices, &verts);
+    let mut next = 0;
+    for p in polys.chunks_exact(size).filter_map(|p| p.first_chunk::<48>()) {
+        let kind = kind_of(p);
+        let corners = ynv_corners(p, &mut next, &indices, &verts);
         if corners.len() < 3 {
             continue;
         }

@@ -332,7 +332,7 @@ pub static TABLE: &[Row] = &[
         .import(&[Gltf, Obj, Xml])
         .limit("An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes."),
     row(GTA6, &["#bn"], &COLLISION)
-        .model(&[Gltf, Xml])
+        .model(&[Gltf, Obj, Xml])
         .import(&[Xml])
         .limit("Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are."),
     row(GTA4, &["tune"], &FRAGMENT_TUNING).text(),
@@ -350,17 +350,19 @@ pub static TABLE: &[Row] = &[
         .edit(Edit::Xml)
         .import(&[Xml])
         .limit("Values can be changed as XML; polygons cannot be added or removed, as other meshes number them."),
-    row(RDR2, &["ynv"], &NAV_MESH).as_xml().limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
+    row(RDR2, &["ynv"], &NAV_MESH)
+        .model(&[Xml, Gltf])
+        .edit(Edit::Xml)
+        .import(&[Xml])
+        .limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),
     row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
-    row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
-    row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
+    row(NEWER, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(NEWER, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
     row(NEWER, &["ymap"], &MAP).as_xml(),
@@ -422,7 +424,12 @@ pub static TABLE: &[Row] = &[
         .import(&[Text])
         .limit("A new animation needs the tracks of one that is there."),
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
-    row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
+    row(RDR2, &["yad"], &ANIMATIONS)
+        .shown(Preview::Animations)
+        .edit(Edit::Xml)
+        .export(&[Xml])
+        .import(&[Xml])
+        .limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS)
         .shown(Preview::Animations)
         .edit(Edit::Xml)

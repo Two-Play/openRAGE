@@ -117,9 +117,9 @@ pub fn refresh(ui: &AppWindow) {
                 format!("{}/{}", crate::overlay_name(), e.archive)
             };
             HistoryRow {
-                when: ago(now.saturating_sub(e.time)).into(),
+                when: crate::told(ago(now.saturating_sub(e.time))).into(),
                 description: crate::told(&e.description).into(),
-                place: place.into(),
+                place: crate::told(place).into(),
                 group: e.group.unwrap_or_default().into(),
             }
         })
