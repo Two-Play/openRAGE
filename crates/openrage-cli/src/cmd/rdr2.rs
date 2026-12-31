@@ -580,7 +580,7 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
 /// Whether the 3D view gets something of a file with a way or a navigation mesh, if it is one.
 fn check_route(name: &str, res: &rage_resource::Resource) -> Result<()> {
     use rage_formats::paths;
-    if !paths::is_path_file(name) || openrage_app::models::is_unread_in_rdr2(name) {
+    if !paths::is_path_file(name) {
         return Ok(());
     }
     let (shape, stats) = paths::parse(res, name.rsplit('.').next().unwrap_or_default())?;

@@ -23,12 +23,8 @@ fn models_are_resources_with_a_model_name_and_peds() {
     assert!(is_model_item(&item("adder.ydr", ItemKind::Resource)));
     assert!(is_model_item(&item("adder.YFT", ItemKind::Resource)));
     assert!(is_model_item(&item("car.wdr", ItemKind::Resource)));
-    // RDR2's navigation meshes are not read.
-    for (name, in_rdr2) in [("a.ynv", false), ("a.ywr", true), ("a.yvr", true)] {
+    for name in ["a.ynv", "a.ywr", "a.yvr"] {
         let it = item(name, ItemKind::Resource);
-        set_game_label("RDR2");
-        assert_eq!((is_model_item(&it), is_viewable(&it)), (in_rdr2, in_rdr2), "{name}");
-        set_game_label("GTA V");
         assert!(is_model_item(&it) && is_viewable(&it), "{name}");
     }
     assert!(is_model_item(&item("anything", ItemKind::Ped)));

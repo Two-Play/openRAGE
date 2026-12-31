@@ -23,11 +23,49 @@ fn the_surface_kind_follows_the_flags_in_priority_order() {
 fn corners_skip_missing_vertices_and_ranges_past_the_indices() {
     let verts = [[0.0; 3], [1.0; 3], [2.0; 3]];
     let indices = [0u16, 1, 2, 9];
-    assert_eq!(ynv_corners(&polygon(0, 3, 0, 0), &indices, &verts), [[0.0; 3], [1.0; 3], [2.0; 3]]);
-    assert_eq!(ynv_corners(&polygon(0, 2, 2, 0), &indices, &verts), [[2.0; 3]]);
-    assert!(ynv_corners(&polygon(0, 3, 2, 0), &indices, &verts).is_empty());
-    assert!(ynv_corners(&polygon(0, 4, 2, 0), &indices, &verts).is_empty());
-    assert!(ynv_corners(&polygon(0, 1, 10, 0), &indices, &verts).is_empty());
+    let at = |first, count| ynv_corners(&polygon(0, count, first, 0), &mut 0, &indices, &verts);
+    assert_eq!(at(0, 3), [[0.0; 3], [1.0; 3], [2.0; 3]]);
+    assert_eq!(at(2, 2), [[2.0; 3]]);
+    assert!(at(2, 3).is_empty());
+    assert!(at(2, 4).is_empty());
+    assert!(at(10, 1).is_empty());
+}
+
+#[test]
+fn the_first_corner_of_a_polygon_starts_over_in_a_large_mesh() {
+    let verts = [[0.0; 3], [1.0; 3]];
+    let mut indices = vec![0u16; 0x1_0008];
+    indices[0x1_0004] = 1;
+    let mut next = 0x1_0004;
+    let corners = ynv_corners(&polygon(0, 3, 4, 0), &mut next, &indices, &verts);
+    assert_eq!((corners[0], next), ([1.0; 3], 0x1_0007));
+}
+
+#[test]
+fn a_nav_mesh_of_rdr2_has_longer_polygons_and_flags_of_its_own() {
+    let mut m = nav_base();
+    m.u32(0x14, 0x1_0013);
+    m.ptr(0x70, VERTS_LIST);
+    paged(&mut m, VERTS_LIST, &[(DATA, 4)], PART_TABLES);
+    put_vertices(&mut m, DATA);
+    m.ptr(0x80, INDEX_LIST);
+    paged(&mut m, INDEX_LIST, &[(DATA + 0x40, 10)], PART_TABLES + 0x20);
+    for (i, v) in [0u16, 1, 2, 3, 0, 2, 3, 0, 1, 2].iter().enumerate() {
+        m.u16(DATA + 0x40 + i * 2, *v);
+    }
+    m.ptr(0x118, POLY_LIST);
+    // (0x1000 is a train track in GTA V, and common ground here.)
+    let polys = [polygon(0, 4, 0, 0x1000), polygon(0x80, 3, 4, 0), polygon(0, 3, 7, 0)];
+    paged(&mut m, POLY_LIST, &[(DATA + 0x100, 3)], PART_TABLES + 0x40);
+    for (i, p) in polys.iter().enumerate() {
+        m.put(DATA + 0x100 + i * 56, p);
+        // What only this game has says nothing about the surface.
+        m.put(DATA + 0x100 + i * 56 + 48, &[0xFF; 8]);
+    }
+    let (d, stats) = parse_ynv(&m.res()).unwrap();
+    assert_eq!(stats.polygons, 3);
+    assert_eq!(labels(&d), ["Walkable ground", "Water"]);
+    assert_eq!((indices_of(&d, part::GROUND), indices_of(&d, part::WATER)), (9, 3));
 }
 
 #[test]
