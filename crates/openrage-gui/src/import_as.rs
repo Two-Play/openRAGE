@@ -76,6 +76,7 @@ impl Target {
                 let (data, changes) = openrage_app::metadata::edit_gta6(original, text)?;
                 Ok((!changes.is_empty()).then_some(data))
             }
+            Self::Xml(Original::Form(form, original)) => form.from_text(text, original),
             Self::Text(kind, original) => kind.from_text(text, original),
         }
     }

@@ -243,7 +243,7 @@ fn audio_data_opens_as_text_that_can_be_saved_unless_it_is_too_long() {
     assert_eq!(differ, [21]);
 
     let mut long = read();
-    long.text.push_str(&" ".repeat(LONGEST_AUDIO_TEXT));
+    long.text.push_str(&" ".repeat(crate::editor::LONGEST_TEXT));
     let win = opened(&ui, "a.dat54.rel", long);
     win.invoke_open_text();
     assert_eq!(win.get_status(), TOO_LONG);
@@ -251,4 +251,50 @@ fn audio_data_opens_as_text_that_can_be_saved_unless_it_is_too_long() {
     let win = opened(&ui, "a.dat54.rel", read());
     win.invoke_open_text();
     assert!(crate::editor::newest().is_some());
+}
+
+/// A clip dictionary of GTA VI as Extract saves it, with one clip that plays an animation of another file.
+fn clips() -> Vec<u8> {
+    const SYSTEM: u64 = 0x5000_0000;
+    let mut file = vec![0; 0x180];
+    let mut put = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+    let pointer = |at: u64| (SYSTEM + at).to_le_bytes();
+    put(0x38, b"test@clips");
+    // The map of the clips: one bucket, one entry.
+    put(0x48, &pointer(0x80));
+    put(0x50, &[1, 0, 1, 0]);
+    put(0x80, &pointer(0x90));
+    put(0x98, &pointer(0xC0));
+    // The clip: of one layer, which it has in itself.
+    put(0xC0 + 0x20, &[1]);
+    put(0xC0 + 0x28, b"pack:/sit.clip");
+    put(0xC0 + 0x68 + 8, &[1]);
+    put(0xC0 + 0x68 + 0x2C, &2f32.to_le_bytes());
+    put(0xC0 + 0x68 + 0x30, &1f32.to_le_bytes());
+    let trailer = rage_rpf::rpf9::loose::Trailer {
+        prefix: [7; 16],
+        system_flags: 0x180,
+        graphics_flags: 0,
+        type_id: 1,
+        name_hash64: Some(5),
+        name_hash32: None,
+    };
+    file.extend(trailer.encode());
+    file
+}
+
+#[test]
+fn clips_of_gta6_open_as_text_that_can_be_saved() {
+    let dir = Scratch::new("xmlview-gta6-clips");
+    dir.write("game_scarlett_master.exe", b"");
+    dir.write("a.#cd", &clips());
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let doc = as_document("a.#cd".into(), crate::read_xml(&ui, "a.#cd").unwrap()).unwrap();
+    assert_eq!(doc.locked_reason, "");
+    assert_eq!(doc.save_bytes(&doc.text).unwrap(), clips());
+    let saved = doc.save_bytes(&doc.text.replace("<EndTime value=\"2\"", "<EndTime value=\"1.5\"")).unwrap();
+    let differ: Vec<usize> = (0..saved.len()).filter(|&i| saved[i] != clips()[i]).collect();
+    assert_eq!(differ, [0xC0 + 0x68 + 0x2E, 0xC0 + 0x68 + 0x2F]);
+    assert!(doc.save_bytes(&doc.text.replace("test@clips", "other")).unwrap_err().contains("name cannot be changed"));
 }

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 19:07+0000\n"
+"POT-Creation-Date: 2026-12-30 21:31+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -6514,11 +6514,11 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:220
 msgid ""
-"Values are changed by exporting and importing XML, not in the window; "
-"polygons cannot be added or removed, as other meshes number them."
+"Values can be changed as XML; polygons cannot be added or removed, as other "
+"meshes number them."
 msgstr ""
-"Werte ändert man durch Export und Import von XML, nicht im Fenster; Polygone "
-"lassen sich nicht hinzufügen oder entfernen, da andere Netze sie nummerieren."
+"Werte lassen sich als XML ändern; Polygone lassen sich nicht hinzufügen oder "
+"entfernen, da andere Netze sie nummerieren."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:221
 msgid "The mesh is shown; it is not written."

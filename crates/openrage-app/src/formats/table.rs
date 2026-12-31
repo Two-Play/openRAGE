@@ -350,8 +350,9 @@ pub static TABLE: &[Row] = &[
         .limit("Vertices, flags and links can be changed; polygons cannot be added or removed, as other meshes number them."),
     row(GTA5, &["ynv"], &NAV_MESH)
         .model(&[Xml, Gltf])
+        .edit(Edit::Xml)
         .import(&[Xml])
-        .limit("Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them."),
+        .limit("Values can be changed as XML; polygons cannot be added or removed, as other meshes number them."),
     row(RDR2, &["ynv"], &NAV_MESH).as_xml().limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
@@ -401,16 +402,19 @@ pub static TABLE: &[Row] = &[
     row(GTA5, &["cut"], &CUTSCENE).as_xml(),
     row(GTA5, &["ycd"], &CLIPS)
         .shown(Preview::Animations)
+        .edit(Edit::Xml)
         .export(&[Xml])
         .import(&[Xml])
         .limit("Frames and timing can be changed as XML; clips and tracks cannot be added or removed."),
     row(RDR2, &["ycd"], &CLIPS)
         .shown(Preview::Animations)
+        .edit(Edit::Xml)
         .export(&[Xml])
         .import(&[Xml])
         .limit(RDR2_CLIPS),
     row(GTA6, &["#cd"], &CLIPS)
         .shown(Preview::Animations)
+        .edit(Edit::Xml)
         .export(&[Xml])
         .import(&[Xml])
         .limit(GTA6_CLIPS),
@@ -423,6 +427,7 @@ pub static TABLE: &[Row] = &[
     row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS)
         .shown(Preview::Animations)
+        .edit(Edit::Xml)
         .export(&[Xml])
         .import(&[Xml])
         .limit(GTA6_CLIPS),

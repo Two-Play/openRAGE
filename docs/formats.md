@@ -112,7 +112,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
-| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
+| `.ynv` | Navigation mesh | 3D | XML, glTF | as XML | XML | partial | Values can be changed as XML; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
@@ -129,7 +129,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ugc` | Mission data (JSON) | text | – | as text | – | full |  |
 | `.patch` | Data patch | text | – | as text | – | full |  |
 | `.cut` | Cutscene | XML | XML | as XML | XML | full |  |
-| `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
+| `.ycd` | Clip dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
 | `.ypdb` | Pose matcher | XML | XML | as XML | XML | full |  |
 | `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
@@ -180,7 +180,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
-| `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
+| `.ynv` | Navigation mesh | 3D | XML, glTF | as XML | XML | partial | Values can be changed as XML; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
@@ -197,7 +197,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ugc` | Mission data (JSON) | text | – | as text | – | full |  |
 | `.patch` | Data patch | text | – | as text | – | full |  |
 | `.cut` | Cutscene | XML | XML | as XML | XML | full |  |
-| `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
+| `.ycd` | Clip dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
 | `.ypdb` | Pose matcher | XML | XML | as XML | XML | full |  |
 | `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
@@ -258,7 +258,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
-| `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
+| `.ycd` | Clip dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
 | `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
 | `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
@@ -322,8 +322,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
-| `.#cd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
-| `.#ad` | Animation dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
+| `.#cd` | Clip dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
+| `.#ad` | Animation dictionary | animations | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
 | `.#pm` | Motion dictionary | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#mmd` | Motion matchers | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#pmd` | Pose matcher | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |
