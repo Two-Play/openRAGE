@@ -77,10 +77,26 @@ impl Rows {
     }
 }
 
+/// The stack the program runs on. The main thread's is 1 MiB with MSVC and
+/// 2 MiB with MinGW, and reading the command line alone takes more than that in
+/// a debug build made with MinGW.
+const STACK: usize = 8 * 1024 * 1024;
+
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("error: {}", openrage_app::mods::explain_error(&e));
-        std::process::exit(1);
+    let program = std::thread::Builder::new().stack_size(STACK).spawn(|| {
+        if let Err(e) = run() {
+            eprintln!("error: {}", openrage_app::mods::explain_error(&e));
+            std::process::exit(1);
+        }
+    });
+    // A panic has printed its message already; keep its exit code.
+    match program.map(std::thread::JoinHandle::join) {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => std::process::exit(101),
+        Err(e) => {
+            eprintln!("error: cannot start: {e}");
+            std::process::exit(1);
+        }
     }
 }
 
