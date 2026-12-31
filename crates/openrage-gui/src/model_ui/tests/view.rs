@@ -17,6 +17,8 @@ fn clip_dictionaries_are_found_by_name_and_wad_resources_only_as_resources() {
     assert!(is_clip_dictionary(&item("walk.ycd", ItemKind::Resource)));
     assert!(is_clip_dictionary(&item("WALK.YCD", ItemKind::File)));
     assert!(is_clip_dictionary(&item("walk.#cd", ItemKind::File)));
+    assert!(is_clip_dictionary(&item("walk.#ad", ItemKind::File)));
+    assert!(is_clip_dictionary(&item("walk.yad", ItemKind::Resource)));
     assert!(is_clip_dictionary(&item("walk.wad", ItemKind::Resource)));
     assert!(!is_clip_dictionary(&item("walk.wad", ItemKind::File)));
     assert!(!is_clip_dictionary(&item("walk.ydd", ItemKind::Resource)));

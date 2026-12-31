@@ -638,7 +638,7 @@ pub(crate) enum Command {
         #[arg(long)]
         outfit: Option<usize>,
     },
-    /// List the clips of a clip dictionary (.ycd; GTA IV .wad; GTA VI .#cd and .#ad), or the motions of a GTA VI motion dictionary (.#pm).
+    /// List the clips of a clip dictionary (.ycd; Red Dead Redemption 2 .yad; GTA IV .wad; GTA VI .#cd and .#ad), or the motions of a GTA VI motion dictionary (.#pm).
     Clips {
         /// Virtual path of the .ycd file.
         path: String,

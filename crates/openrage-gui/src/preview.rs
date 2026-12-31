@@ -921,8 +921,7 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
 /// Dead Redemption 2, such as a changed one in the mods folder.
 fn loose_xml(path: &Path) -> Option<openrage_app::metadata::Xml> {
     let name = path.to_string_lossy();
-    let clips = openrage_app::formats::extension(&name) == "yad";
-    if !clips && !TextForm::of(&name).is_some_and(|f| f.is_xml()) {
+    if !TextForm::of(&name).is_some_and(|f| f.is_xml()) {
         return None;
     }
     let data = std::fs::read(path).ok()?;

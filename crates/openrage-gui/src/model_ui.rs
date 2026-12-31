@@ -716,11 +716,16 @@ pub(crate) fn write_picture(
 // ---------------------------------------------------------------------------
 // Animations
 
-/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`, and its animation
-/// dictionaries, `.#ad`).
+/// Whether an item is a clip dictionary (GTA IV: `.wad`), see [`is_clip_file`].
 pub(crate) fn is_clip_dictionary(item: &Item) -> bool {
     let n = item.name.to_ascii_lowercase();
-    n.ends_with(".ycd") || is_gta6_clips(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+    is_clip_file(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+}
+
+/// A clip dictionary (`.ycd`, GTA VI `.#cd`) or one that has animations only (RDR2 `.yad`, GTA VI `.#ad`), by its
+/// lower-case name.
+pub(crate) fn is_clip_file(lower: &str) -> bool {
+    lower.ends_with(".ycd") || lower.ends_with(".yad") || is_gta6_clips(lower)
 }
 
 /// A GTA VI clip dictionary (`.#cd`) or animation dictionary (`.#ad`), by its lower-case name.
@@ -764,7 +769,7 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     Ok(ClipFacts { info, models })
 }
 
-/// Selecting a `.ycd` (or `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.
+/// Selecting a `.ycd` (or `.yad`, `.wad`, `.#cd`, `.#ad`): its clips and the models it fits, both found in the background.
 pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta) {
     let opened = with_app(|a| a.game_dir.is_some());
     if !opened {
