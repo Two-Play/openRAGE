@@ -910,7 +910,7 @@ pub(super) fn from_xml(template: &Pso, xml: &str) -> Result<Vec<u8>, PsoError> {
     let root = doc.root_element();
     let root_block = template.block(template.root_block).ok_or_else(|| err("the original has no root block".into()))?;
     let root_name = names::field(root_block.name);
-    if root.tag_name().name() != root_name {
+    if !names::means(root.tag_name().name(), root_block.name) {
         return Err(err(format!("the root element is <{}>, the file needs <{root_name}>", root.tag_name().name())));
     }
     let mut b = Builder::new(template);
