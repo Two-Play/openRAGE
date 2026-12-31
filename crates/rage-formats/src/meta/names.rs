@@ -106,8 +106,22 @@ pub fn field(hash: u32) -> String {
     builtin()
         .get(&hash)
         .map(|s| (*s).to_owned())
-        .or_else(|| registered_name(hash, parse).filter(|n| is_element_name(n)))
+        .or_else(|| registered_name(hash, as_written).filter(|n| is_element_name(n)))
         .unwrap_or_else(|| format!("hash_{hash:08X}"))
+}
+
+/// The hash of a structure or field name as it is spelled. A registered name is
+/// printed only under this hash: under the lowercase one, whether it reads back
+/// depends on which other words the reading process has registered.
+fn as_written(name: &str) -> u32 {
+    jenkins_bytes(name.as_bytes())
+}
+
+/// Whether `text` in the XML can stand for the structure, field or enum name
+/// `hash`, whatever is registered: as [`field`] or [`parse`] read it, or by
+/// either spelling of its hash. For matching against the names a file has.
+pub(crate) fn means(text: &str, hash: u32) -> bool {
+    parse(text) == hash || as_written(text) == hash || joaat(text) == hash || field(hash) == text
 }
 
 /// Whether XML allows this as the name of an element.
@@ -227,6 +241,20 @@ mod tests {
             assert_eq!(parse(&field(h)), h);
             assert_eq!(parse_value(&value(h)), h);
         }
+    }
+
+    #[test]
+    fn a_name_that_matches_only_in_lowercase_is_not_printed_for_a_field() {
+        register(["OpenrageTags"]);
+        let hash = joaat("OpenrageTags");
+        assert_eq!(field(hash), format!("hash_{hash:08X}"));
+        // Knowing the spelling with capitals as well changes how the text is read,
+        // not what it can stand for.
+        register_words(["OpenrageTags"]);
+        assert_ne!(parse("OpenrageTags"), hash);
+        assert!(means("OpenrageTags", hash));
+        assert!(means(&field(hash), hash));
+        assert!(!means("OpenrageOther", hash));
     }
 
     #[test]

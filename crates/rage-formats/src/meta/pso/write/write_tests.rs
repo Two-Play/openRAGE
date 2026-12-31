@@ -274,6 +274,16 @@ fn a_field_that_cannot_be_written_names_the_field_and_the_reason() {
 }
 
 #[test]
+fn a_field_spelled_another_way_is_still_the_field() {
+    // The file names the field by its lowercase hash; the words the program
+    // knows also have it with a capital, which hashes differently as spelled.
+    crate::names::register_words(["Fu"]);
+    let pso = kitchen(false);
+    let written = |xml: &str| pso.from_xml(xml).unwrap();
+    assert_eq!(written("<tsone><Fu value=\"7\" /></tsone>"), written("<tsone><fu value=\"7\" /></tsone>"));
+}
+
+#[test]
 fn documents_of_the_wrong_kind_are_refused() {
     let pso = kitchen(false);
     let message = |xml: &str| pso.from_xml(xml).unwrap_err().to_string();

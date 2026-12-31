@@ -113,7 +113,7 @@ fn flag_words_named(content: &str, values: &[(u32, i32)], words: &mut [u32]) -> 
         for name in content.split_whitespace() {
             let b = values
                 .iter()
-                .find(|(n, _)| names::field(*n) == name)
+                .find(|(n, _)| names::means(name, *n))
                 .and_then(|(_, bit)| flag_bit(*bit, n_words))
                 .ok_or_else(|| format!("\"{name}\" is not a flag of this field"))?;
             words[b / 32] |= 1 << (b % 32);
@@ -139,6 +139,13 @@ fn flag_words_plain(content: &str, words: &mut [u32]) -> R<()> {
 
 pub(in crate::meta) fn float(s: &str) -> R<f32> {
     s.trim().parse::<f32>().map_err(|_| format!("\"{s}\" is not a number"))
+}
+
+/// Where the field `hash` is among the XML's `fields`: under the name the
+/// reader writes, or under another one that stands for the same hash.
+fn field_at(fields: &[(String, Node<'_, '_>)], name: &str, hash: u32) -> Option<usize> {
+    let exact = fields.iter().position(|(n, _)| n == name);
+    exact.or_else(|| fields.iter().position(|(n, _)| names::means(n, hash)))
 }
 
 /// The numbers of a raw array (`1 2 3`, or vectors `1, 2, 3` one to a line).
@@ -290,7 +297,12 @@ impl<'a> Builder<'a> {
     }
 
     fn struct_named(&self, name: &str) -> R<u32> {
-        self.struct_names.get(name).copied().ok_or_else(|| format!("unknown structure type \"{name}\""))
+        let spelled = || self.pso.structs.keys().copied().find(|h| names::means(name, *h));
+        self.struct_names
+            .get(name)
+            .copied()
+            .or_else(spelled)
+            .ok_or_else(|| format!("unknown structure type \"{name}\""))
     }
 
     fn enum_value(&mut self, key: u32, name: &str) -> R<i32> {
@@ -298,8 +310,9 @@ impl<'a> Builder<'a> {
         let values = self.enum_values.entry(key).or_insert_with(|| {
             pso.enums.get(&key).map(|v| v.iter().map(|(n, x)| (names::field(*n), *x)).collect()).unwrap_or_default()
         });
-        match values.get(name.trim()) {
-            Some(v) => Ok(*v),
+        let spelled = || pso.enums.get(&key)?.iter().find(|(n, _)| names::means(name.trim(), *n)).map(|(_, x)| *x);
+        match values.get(name.trim()).copied().or_else(spelled) {
+            Some(v) => Ok(v),
             None if name.trim().is_empty() => Ok(0),
             None => int(name).map(|v| v as i32).map_err(|_| format!("\"{name}\" is not a value of the enum")),
         }
@@ -329,7 +342,7 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let name = names::field(entry.name);
-            let Some(i) = fields.iter().position(|(n, _)| *n == name) else { continue };
+            let Some(i) = field_at(&fields, &name, entry.name) else { continue };
             let (_, child) = fields.remove(i);
             self.entry(bi, off, entry, info, child, depth).map_err(|e| line::at(child, Some(&name), &e))?;
         }
