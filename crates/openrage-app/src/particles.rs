@@ -360,7 +360,8 @@ impl Emission<'_> {
             for c in 0..3 {
                 let acc = lerp(a0[c], a1[c], ra) * acceleration_scale[c];
                 let damp = (lerp(d0[c], d1[c], rd) * damping_scale[c]).max(0.0);
-                vel[c] += (acc - vel[c] * damp) * dt;
+                // By the speed after the step: with a strong damping the one before it would swing ever higher.
+                vel[c] = (vel[c] + acc * dt) / (1.0 + damp * dt);
                 pos[c] += vel[c] * dt;
             }
             t += dt;

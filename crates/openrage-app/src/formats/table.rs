@@ -319,7 +319,12 @@ pub static TABLE: &[Row] = &[
         .export(&[Text])
         .import(&[Text])
         .limit("Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files."),
-    listed(&["#pt"], &PARTICLES),
+    row(GTA6, &["#pt"], &PARTICLES)
+        .shown(Preview::Contents)
+        .edit(Edit::Text)
+        .export(&[Text])
+        .import(&[Text])
+        .limit("The values of its curves can be changed; curves keep their number of points and effects cannot be copied. Its textures and models are in other files and not shown."),
     // Collisions.
     row(GTA4, &["wbn"], &COLLISION).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
     row(GTA4, &["wbd"], &COLLISIONS).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),

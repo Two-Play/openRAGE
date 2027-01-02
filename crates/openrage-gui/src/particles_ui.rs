@@ -1,6 +1,6 @@
-//! The editor of particle files (GTA IV's `.wpfl`, `.ypt` of GTA V and Red Dead Redemption 2): effects, their parts
-//! and the curves of each part as fields, with the effect played beside them. Saving writes the file into the mods
-//! folder.
+//! The editor of particle files (GTA IV's `.wpfl`, `.ypt` of GTA V and Red Dead Redemption 2, GTA VI's `.#pt`): effects,
+//! their parts and the curves of each part as fields, with the effect played beside them. Saving writes the file into
+//! the mods folder.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -366,6 +366,9 @@ fn describe(name: &str) -> (String, String, bool) {
     let colour = prop.contains("rgba") || prop.starts_with("colour");
     if let Some((_, title, hint)) = KNOWN.iter().find(|(names, ..)| names.contains(&prop)) {
         return ((*title).to_owned(), (*hint).to_owned(), colour);
+    }
+    if prop.len() == 8 && prop.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return (format!("Unnamed value ({prop})"), name.to_owned(), colour);
     }
     let class = class.trim_start_matches("ptxu_").trim_start_matches("ptx");
     let title = if class.is_empty() { words(prop) } else { format!("{class} — {}", words(prop)) };

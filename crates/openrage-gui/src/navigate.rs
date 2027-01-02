@@ -496,7 +496,8 @@ pub(crate) fn is_particle_file(item: &Item) -> bool {
     let extension = match file_types::open_game() {
         Some(Game::Gta4) => ".wpfl",
         Some(Game::Gta5(_) | Game::Rdr2) => ".ypt",
-        _ => return false,
+        Some(Game::Gta6) => ".#pt",
+        None => return false,
     };
     // a resource inside an archive, a plain file when it lies loose in a folder
     matches!(item.kind, ItemKind::Resource | ItemKind::File)

@@ -159,8 +159,10 @@ pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> an
 /// Opens the effects of a particle file, their parts and values in a window of their own.
 pub(crate) fn open_effects(ui: &AppWindow, vpath: String) {
     ui.set_status(told(format!("Opening {vpath} …")).into());
-    let opened =
-        read_file(ui, &vpath).map_err(|e| format!("{e:#}")).and_then(|d| particles_ui::open(ui, vpath.clone(), d));
+    // GTA VI's files only say with what their archive knows how they are read.
+    let read =
+        if vpath.to_ascii_lowercase().ends_with(".#pt") { read_gta6_file(&vpath) } else { read_file(ui, &vpath) };
+    let opened = read.map_err(|e| format!("{e:#}")).and_then(|d| particles_ui::open(ui, vpath.clone(), d));
     match opened {
         Ok(()) => ui.set_status(SharedString::new()),
         Err(e) => show_error(ui, format!("Cannot open {vpath}: {e}")),

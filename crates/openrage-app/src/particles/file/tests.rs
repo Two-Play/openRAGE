@@ -187,11 +187,108 @@ fn small_files_of_gta5_borrow_textures_from_the_large_one_beside_them() {
 }
 
 #[test]
-fn models_without_a_size_can_be_seen() {
+fn what_has_no_size_can_be_seen() {
     let rule = |kind| rage_formats::particles::ParticleRule { kind, ..Default::default() };
     let mut list =
-        EffectList { particles: vec![rule(ParticleKind::Model), rule(ParticleKind::Sprite)], ..Default::default() };
+        EffectList { particles: vec![rule(ParticleKind::Model), rule(ParticleKind::Trail)], ..Default::default() };
     with_sizes(&mut list);
     assert_eq!(list.particles[0].property(prop::SIZE).at(0.5), [0.1; 4]);
     assert!(list.particles[1].property(prop::SIZE).0.is_empty());
+}
+
+/// GTA VI's file with the effect `fx`: `emit` makes eight of `part` at once.
+fn gta6() -> Vec<u8> {
+    use rage_rpf::rpf9::loose::Trailer;
+    let mut m = Mem(vec![0; 0x2000]);
+    let dict = |m: &mut Mem, root: usize, at: usize, rule: usize| {
+        m.ptr(root, at);
+        m.list(at + 0x30, at + 0x40, &[rule]);
+    };
+    // A curve of GTA VI at `at`, with its one point at `keys`.
+    let curve = |m: &mut Mem, at: usize, hash: u32, keys: usize, value: [f32; 4]| {
+        m.ptr(at, keys);
+        m.put(at + 8, &[1, 0, 1, 0]);
+        m.u32(at + 0x20, hash);
+        m.f32s(keys + 0x10, &value);
+    };
+    m.text(0x1E00, 0x10, "core");
+    dict(&mut m, 0x28, 0x100, 0x400);
+    dict(&mut m, 0x30, 0x180, 0x600);
+    dict(&mut m, 0x38, 0x200, 0xA00);
+    // The effect and its event.
+    m.text(0x1E10, 0x400 + 0x20, "fx");
+    m.list(0x400 + 0x38, 0x4F0, &[0x500]);
+    m.f32s(0x400 + 0x78, &[2.0, 2.0]);
+    m.f32s(0x500 + 0x10, &[0.0, 1.0]);
+    m.ptr(0x500 + 0x50, 0x600);
+    m.ptr(0x500 + 0x58, 0xA00);
+    // The emitter: ten curves, of which the first has a point.
+    m.text(0x1E20, 0x600 + 0x20, "emit");
+    for (i, name) in rage_formats::ypt_model::EMITTER_PROPS.iter().enumerate() {
+        m.u32(0x600 + 0x50 + i * 0x40 + 0x20, joaat(&format!("ptxEmitterRule:m_{name}KFP")));
+    }
+    curve(&mut m, 0x650, joaat("ptxEmitterRule:m_spawnRateOverTimeKFP"), 0x1000, [8.0; 4]);
+    m.put(0x600 + 0x2F0, &[1]);
+    // The particle: added light, a size and the two colours.
+    m.text(0x1E30, 0xA00 + 0x178, "part");
+    m.u32(0xA00 + 0x168, 1);
+    m.list(0xA00 + 0x188, 0xCC0, &[0xD00, 0x1200]);
+    for (i, name) in ["whdMin", "whdMax", "tblrScalar", "tblrVelScalar"].iter().enumerate() {
+        m.u32(0xD10 + i * 0x40 + 0x20, joaat(&format!("ptxu_Size:m_{name}KFP")));
+    }
+    curve(&mut m, 0xD50, joaat("ptxu_Size:m_whdMaxKFP"), 0x1040, [3.0; 4]);
+    m.u32(0x1210 + 0x20, joaat("ptxu_Colour:m_emissiveIntensityKFP"));
+    curve(&mut m, 0x1250, 0xE785_1995, 0x1080, [0.5, 0.25, 0.0, 1.0]);
+    let trailer = Trailer {
+        prefix: [7; 16],
+        system_flags: 0x2000,
+        graphics_flags: 0,
+        type_id: 1,
+        name_hash64: Some(5),
+        name_hash32: None,
+    };
+    [&m.0, &trailer.encode()[..]].concat()
+}
+
+#[test]
+fn gta6_files_are_shown_and_changed_like_those_of_gta5() {
+    let original = gta6();
+    let mut file = ParticleFile::open(original.clone()).unwrap();
+    assert_eq!(file.effects(), [("fx", 1)]);
+    assert!(!file.copies() && file.borrows_from("a.rpf/scr.#pt").is_none());
+    let names = |side| file.curves(0, 0, side).into_iter().map(|c| c.name).collect::<Vec<_>>();
+    assert_eq!(names(Side::Particle), ["ptxu_Size:m_whdMaxKFP", "ptxu_Colour:m_rgbaMinKFP"]);
+    assert_eq!(names(Side::Emitter), ["ptxEmitterRule:m_spawnRateOverTimeKFP"]);
+    assert_eq!(file.bytes().unwrap(), original);
+
+    let mut curve = file.curves(0, 0, Side::Particle).remove(0);
+    curve.keys[0].value[0] = 9.0;
+    file.set(0, 0, Side::Particle, &curve).unwrap();
+    let new = file.bytes().unwrap();
+    let changed: Vec<usize> = (0..new.len()).filter(|&i| original[i] != new[i]).collect();
+    assert_eq!(new.len(), original.len());
+    assert!(changed.iter().all(|at| (0x1050..0x1054).contains(at)) && !changed.is_empty(), "{changed:x?}");
+
+    let Preview { library, guessed } = file.preview(0);
+    let run = Instance { list: 0, effect: 0, start: 0.0, end: 60.0, track: Vec::new(), seed: 1 };
+    let sprites = sprites_at(&library, std::slice::from_ref(&run), 0.1);
+    assert_eq!((sprites.len(), guessed), (8, false), "all at once");
+    assert!(sprites.iter().all(|s| s.additive));
+}
+
+#[test]
+fn the_text_of_a_gta6_file_changes_its_values() {
+    use crate::textfile::TextFile;
+    let kind = TextFile::of("core.#pt", false).unwrap();
+    assert!(kind.can_import());
+    let original = gta6();
+    let text = kind.to_text(None, "core.#pt", &original).unwrap();
+    assert_eq!(kind.from_text(&text, &original).unwrap(), None);
+    let line = "set emitter emit ptxEmitterRule:m_spawnRateOverTimeKFP#0=0:8,8,8,8";
+    assert!(text.contains(line), "{text}");
+    let changed = kind.from_text(&text.replace("=0:8,8,8,8", "=0:2,3,8,8"), &original).unwrap().unwrap();
+    let file = ParticleFile::open(changed).unwrap();
+    assert_eq!(file.curves(0, 0, Side::Emitter)[0].keys[0].value, [2.0, 3.0, 8.0, 8.0]);
+    assert!(kind.from_text("rename fx fy", &original).is_err());
+    assert!(ParticleFile::open(original[..0x1000].to_vec()).is_err(), "cut off");
 }

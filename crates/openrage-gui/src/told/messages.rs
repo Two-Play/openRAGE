@@ -247,6 +247,7 @@ pub(super) const MESSAGES: &[&str] = &[
     "how much light the particle gives off",
     "Opacity",
     "how solid the particle is (min, max)",
+    "Unnamed value ({})",
     "Particles per second",
     "how many are made each second (min, max)",
     "Particles per metre",

@@ -20,6 +20,7 @@ fn the_same_values_have_the_same_names_in_every_game() {
 fn values_without_a_known_name_are_named_after_the_property() {
     assert_eq!(describe("ptxu_Size:m_tblrScalarKFP").0, "Size — tblr scalar");
     assert_eq!(describe("start_position").0, "start position");
+    assert_eq!(describe("ptxu_Colour:6dfba680").0, "Unnamed value (6dfba680)", "only its hash is known");
 }
 
 #[test]

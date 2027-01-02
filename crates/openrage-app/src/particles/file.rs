@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use rage_formats::particles::{EffectList, Key, Keyframes, ParticleKind, prop};
-use rage_formats::wpfl;
 use rage_formats::ypt_edit::{Kind, Ypt};
 use rage_formats::ypt_model::{self, Effect, KeyframeList, ParticleModel};
 use rage_formats::ypt_script;
 use rage_formats::ytd::TextureDictionary;
-use rage_resource::Resource;
+use rage_formats::{pt6, wpfl};
+use rage_resource::{Resource, ResourceError};
 
 use super::{Image, Library};
+use crate::gta6::forms;
 
 /// Which of a part's two rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,15 +75,18 @@ enum Contents {
     Gta5 { res: Resource, flags: (u32, u32), model: ParticleModel },
     /// Red Dead Redemption 2's `.ypt`, with the file it was.
     Rdr2 { original: Vec<u8>, ypt: Box<Ypt>, model: ParticleModel },
+    /// GTA VI's `.#pt`, with the file it was.
+    Gta6 { original: Vec<u8>, res: Resource, model: ParticleModel },
 }
 
 impl ParticleFile {
-    /// Opens the whole resource file `data`.
+    /// Opens the whole resource file `data` (GTA VI's as Extract saves it, see [`crate::gta6::install::read_file`]).
     pub fn open(data: Vec<u8>) -> Result<Self> {
         let (game, textures) = match data.get(..4) {
             Some(b"RSC\x05") => open_gta4(&data)?,
             Some(b"RSC7") => open_gta5(&data)?,
-            _ => (open_rdr2(data)?, None),
+            Some(b"RSC8") => (open_rdr2(data)?, None),
+            _ => (open_gta6(data)?, None),
         };
         let textures = textures.into_iter().collect();
         Ok(Self { game, textures, decoded: HashMap::new(), stand_in: Arc::new(Image::spot()) })
@@ -108,7 +112,7 @@ impl ParticleFile {
     pub fn effects(&self) -> Vec<(&str, usize)> {
         match &self.game {
             Contents::Gta4 { list, .. } => list.effects.iter().map(|e| (e.name.as_str(), e.events.len())).collect(),
-            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } => {
+            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } | Contents::Gta6 { model, .. } => {
                 model.effects.iter().map(|e| (e.name.as_str(), e.events.len())).collect()
             }
         }
@@ -124,7 +128,7 @@ impl ParticleFile {
                 };
                 events.iter().map(part).collect()
             }
-            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } => {
+            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } | Contents::Gta6 { model, .. } => {
                 let events = model.effects.get(effect).map(|e| e.events.as_slice()).unwrap_or_default();
                 let part = |e: &ypt_model::Event| Part {
                     particle: e.particle.and_then(|p| model.particles.get(p)).map(|p| p.name.clone()),
@@ -152,7 +156,7 @@ impl ParticleFile {
                 let curves = wpfl::text::curves(res, side.word(), &rule).unwrap_or_default();
                 curves.into_iter().map(|(name, curve)| (name, curve.0)).collect()
             }
-            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } => {
+            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } | Contents::Gta6 { model, .. } => {
                 let lists = rule_lists(model, effect, part, side);
                 lists.into_iter().map(|l| (l.name.clone(), l.keys.clone())).collect()
             }
@@ -182,14 +186,15 @@ impl ParticleFile {
                 file.map(|file| read_gta4(&file).map(|read| (*res, *flags, *list) = read)).transpose()?;
             }
             Contents::Gta5 { res, model, .. } => {
-                let line = set_line(side, &rule, curve);
-                ypt_script::set_values(res, model, &line).context(line)?;
-                *model = ypt_model::parse(res)?;
+                set_points(res, model, &set_line(side, &rule, curve), ypt_model::parse)?;
             }
             Contents::Rdr2 { ypt, model, .. } => {
                 let line = set_line(side, &rule, curve);
                 ypt_script::run_line(ypt, &line).context(line)?;
                 *model = ypt_model::parse(&ypt.to_resource())?;
+            }
+            Contents::Gta6 { res, model, .. } => {
+                set_points(res, model, &set_line(side, &rule, curve), pt6::model)?;
             }
         }
         Ok(())
@@ -220,7 +225,9 @@ impl ParticleFile {
                 particles: list.particles.clone(),
                 ..Default::default()
             },
-            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } => model.effect_list(effect),
+            Contents::Gta5 { model, .. } | Contents::Rdr2 { model, .. } | Contents::Gta6 { model, .. } => {
+                model.effect_list(effect)
+            }
         };
         let guessed = with_rates(&mut shown);
         with_sizes(&mut shown);
@@ -251,6 +258,10 @@ impl ParticleFile {
             Contents::Gta4 { res, flags, .. } => Ok(rage_resource::rsc5::Rsc5Editor::new(res, *flags)?.build()?),
             Contents::Gta5 { res, flags, .. } => Ok(rage_resource::builder::repack(res, flags.0, flags.1)?),
             Contents::Rdr2 { original, ypt, .. } => crate::textfile::rdr2_particle_file(original, &ypt.to_resource()),
+            Contents::Gta6 { original, res, .. } => {
+                let file = forms::with_resource(original, |_| Ok(Some(res.clone())))?;
+                file.context("the file could not be written")
+            }
         }
     }
 }
@@ -290,9 +301,10 @@ fn with_rates(list: &mut EffectList) -> bool {
     guessed
 }
 
-/// Gives models, which are spots in the preview, a size where the file says none: they have that of the model.
+/// Gives particles a size where the file says none, so that they can be seen: models have that of the model, and GTA
+/// VI does not say which particles are models.
 fn with_sizes(list: &mut EffectList) {
-    for rule in list.particles.iter_mut().filter(|p| p.kind == ParticleKind::Model) {
+    for rule in list.particles.iter_mut().filter(|p| p.kind != ParticleKind::Trail) {
         if rule.property(prop::SIZE).0.is_empty() {
             rule.properties.push((prop::SIZE, Keyframes(vec![Key { time: 0.0, value: [0.1; 4] }])));
         }
@@ -331,6 +343,12 @@ fn open_rdr2(original: Vec<u8>) -> Result<Contents> {
     Ok(Contents::Rdr2 { original, ypt, model })
 }
 
+fn open_gta6(original: Vec<u8>) -> Result<Contents> {
+    let (res, _) = forms::resource(&original)?;
+    let model = pt6::model(&res)?;
+    Ok(Contents::Gta6 { original, res, model })
+}
+
 fn rule_lists(model: &ParticleModel, effect: usize, part: usize, side: Side) -> Vec<&KeyframeList> {
     let Some(event) = model.effects.get(effect).and_then(|e| e.events.get(part)) else { return Vec::new() };
     match side {
@@ -343,6 +361,18 @@ fn rule_lists(model: &ParticleModel, effect: usize, part: usize, side: Side) -> 
             rule.into_iter().flat_map(|r| &r.behaviours).flat_map(|b| &b.keyframes).collect()
         }
     }
+}
+
+/// Changes the points of a curve where they are, as a `set` line says, and reads the file again with `read`.
+fn set_points(
+    res: &mut Resource,
+    model: &mut ParticleModel,
+    line: &str,
+    read: fn(&Resource) -> Result<ParticleModel, ResourceError>,
+) -> Result<()> {
+    ypt_script::set_values(res, model, line).with_context(|| line.to_owned())?;
+    *model = read(res)?;
+    Ok(())
 }
 
 /// The curve as the text form of a `.ypt` has it.

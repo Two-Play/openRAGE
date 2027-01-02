@@ -1,4 +1,4 @@
-//! The text form of a particle file (`.ypt`) of Red Dead Redemption 2 or GTA V: one `set` line per keyframe list, and
+//! The text form of a particle file of Red Dead Redemption 2, GTA V (`.ypt`) or GTA VI (`.#pt`): one `set` line per keyframe list, and
 //! for Red Dead Redemption 2 script lines to rename, copy and change rules. Used by `openrage ypt` and by the GUI.
 
 use crate::world::ypt_edit::{EditError, KeyEdit, Kind, Ypt, write_in_place};
@@ -19,13 +19,13 @@ pub fn export(model: &ypt_model::ParticleModel) -> String {
     export_with(model, what)
 }
 
-/// The same for GTA V, whose curves keep their number of points ([`apply_values`]).
+/// The same for GTA V and GTA VI, whose curves keep their number of points ([`apply_values`]).
 pub fn export_values(model: &ypt_model::ParticleModel) -> String {
     export_with(model, "change values, then import it; curves keep their number of points")
 }
 
 fn export_with(model: &ypt_model::ParticleModel, what: &str) -> String {
-    let mut out = format!("# {}.ypt: {what}\n", model.name);
+    let mut out = format!("# {}: {what}\n", model.name);
     for e in &model.effects {
         out.push_str(&format!("# effect {}\n", e.name));
         for ev in &e.events {
@@ -171,25 +171,29 @@ fn new_lines<'a>(model: &ypt_model::ParticleModel, text: &'a str) -> Vec<(usize,
     lines.filter(|(_, l)| !known.contains(*l)).collect()
 }
 
-/// [`apply_text`] for GTA V: values change where they are, nothing else can.
-pub fn apply_values(res: &Resource, text: &str) -> Result<Option<Resource>, EditError> {
-    let model = ypt_model::parse(res).map_err(|e| EditError(e.to_string()))?;
-    let new = new_lines(&model, text);
+/// [`apply_text`] for the file `res` of GTA V or GTA VI, whose model is `model`: values change where they are, nothing
+/// else can.
+pub fn apply_values(
+    res: &Resource,
+    model: &ypt_model::ParticleModel,
+    text: &str,
+) -> Result<Option<Resource>, EditError> {
+    let new = new_lines(model, text);
     if new.is_empty() {
         return Ok(None);
     }
     let mut out = res.clone();
     for (at, line) in new {
-        set_values(&mut out, &model, line).map_err(|e| EditError(format!("line {}: {line}: {e}", at + 1)))?;
+        set_values(&mut out, model, line).map_err(|e| EditError(format!("line {}: {line}: {e}", at + 1)))?;
     }
     Ok(Some(out))
 }
 
-/// Runs one `set` line on GTA V's file `res`, whose model is `model`.
+/// Runs one `set` line on the file `res` of GTA V or GTA VI, whose model is `model`.
 pub fn set_values(res: &mut Resource, model: &ypt_model::ParticleModel, line: &str) -> Result<(), EditError> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let ["set", kind, rule, spec] = words.as_slice() else {
-        return Err(EditError("only values can be changed in GTA V's particle files (`set …`)".into()));
+        return Err(EditError("only values can be changed in particle files of this game (`set …`)".into()));
     };
     let edit = KeyEdit::parse(spec)?;
     let lists: Vec<&ypt_model::KeyframeList> = match self::kind(kind)? {

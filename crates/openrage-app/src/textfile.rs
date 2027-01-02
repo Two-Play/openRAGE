@@ -144,7 +144,7 @@ pub(crate) fn particles(data: &[u8]) -> Result<Resource> {
 fn particles_from_text(text: &str, original: &[u8]) -> Result<Option<Vec<u8>>> {
     if is_gta5(original) {
         let (res, flags) = gta5_particles(original)?;
-        let Some(new) = ypt_script::apply_values(&res, text)? else { return Ok(None) };
+        let Some(new) = ypt_script::apply_values(&res, &ypt_model::parse(&res)?, text)? else { return Ok(None) };
         return Ok(Some(rage_resource::builder::repack(&new, flags.0, flags.1)?));
     }
     let res = particles(original)?;

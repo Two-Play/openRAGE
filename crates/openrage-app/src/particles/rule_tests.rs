@@ -234,7 +234,12 @@ fn particles_accelerate_and_slow_down() {
     damped.lists[0].particles[0].properties.push((prop::DAMPING_MAX, curve([10.0, 0.0, 0.0, 0.0])));
     let slowed = sprites_at(&damped, &[at(0.0, 0.0)], 0.5)[0].position[0];
     assert!((free - 0.5).abs() < 1e-4, "{free}");
-    assert!((0.06..0.07).contains(&slowed), "{slowed}");
+    assert!((0.09..0.1).contains(&slowed), "a little under 0.1 metres: {slowed}");
+    damped.lists[0].particles[0].properties.retain(|(id, _)| !matches!(*id, prop::DAMPING_MIN | prop::DAMPING_MAX));
+    damped.lists[0].particles[0].properties.push((prop::DAMPING_MIN, curve([500.0, 0.0, 0.0, 0.0])));
+    damped.lists[0].particles[0].properties.push((prop::DAMPING_MAX, curve([500.0, 0.0, 0.0, 0.0])));
+    let held = sprites_at(&damped, &[at(0.0, 0.0)], 0.5)[0].position[0];
+    assert!((0.0..slowed).contains(&held), "a strong damping holds it where it is: {held}");
 }
 
 #[test]

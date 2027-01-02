@@ -32,7 +32,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA V | 34 | 22 | 12 | 14 |
 | GTA V Enhanced | 34 | 22 | 12 | 14 |
 | RDR2 | 25 | 16 | 12 | 12 |
-| GTA VI | 12 | 27 | 31 | 15 |
+| GTA VI | 12 | 28 | 30 | 15 |
 
 ## GTA IV
 
@@ -310,7 +310,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#vert` | Vertex data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#tsl` | Tangent-space data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#kit` | Model kit | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
-| `.#pt` | Particles | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
+| `.#pt` | Particles | list of contents | text | as text | text | partial | The values of its curves can be changed; curves keep their number of points and effects cannot be copied. Its textures and models are in other files and not shown. |
 | `.#bn` | Collision | 3D | glTF, OBJ, XML | – | XML | partial | Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are. |
 | `.#nv` | Navigation mesh | 3D | glTF | – | – | view only | The mesh is shown; it is not written. |
 | `.#sp` | Navigation points | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
