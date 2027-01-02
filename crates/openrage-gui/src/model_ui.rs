@@ -566,11 +566,14 @@ pub(crate) fn export_gltf(ui: &AppWindow) {
     }
 }
 
+/// The models of a scene with their looks and places.
+pub(crate) type SceneItems = Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>;
+
 /// Asks for a file name and writes a scene's shown objects as one `.glb`
 /// (centred on `center`); reports in the main window.
 pub(crate) fn save_scene_glb(
     name: String,
-    items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
+    (items, reader): (SceneItems, Option<crate::stream::Reader>),
     center: [f32; 3],
     main: Weak<AppWindow>,
     report: Report,
@@ -587,16 +590,16 @@ pub(crate) fn save_scene_glb(
             return;
         };
         let _ = main.upgrade_in_event_loop(move |ui| {
-            write_scene(&ui, stem, items, center, path, report);
+            write_scene(&ui, stem, (items, reader), center, path, report);
         });
     });
 }
 
 /// Writes the scene to `path` in the background, unless a writer runs.
-fn write_scene(
+pub(crate) fn write_scene(
     ui: &AppWindow,
     stem: String,
-    items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
+    (items, reader): (SceneItems, Option<crate::stream::Reader>),
     center: [f32; 3],
     path: PathBuf,
     report: Report,
@@ -605,8 +608,11 @@ fn write_scene(
     let Report { notice, done } = report;
     mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
+        // A map lets go of the textures it has put on the graphics card: they are read again.
+        let shown = || items.iter().map(|(p, ..)| Arc::clone(p)).collect();
+        let read = reader.map_or_else(|| items.iter().map(|_| None).collect(), |r| r.read(shown()));
         let refs: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
-            items.iter().map(|(p, l, t)| (&p.loaded, l, t.as_slice())).collect();
+            items.iter().zip(&read).map(|((p, l, t), r)| (r.as_ref().unwrap_or(&p.loaded), l, t.as_slice())).collect();
         let result = openrage_app::models::scene_to_glb(&stem, &refs, center)
             .ok_or_else(|| "nothing visible to export".to_owned())
             .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));

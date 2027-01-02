@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use openrage_app::models::LoadedModel;
 use openrage_app::world::{Levels, NearField, Sight};
 use rage_formats::math::Mat4;
 
@@ -19,6 +20,8 @@ const KEPT: usize = 400;
 pub struct Around {
     field: Box<dyn NearField>,
     radius: f32,
+    /// How much of the radius is shown.
+    reach: f32,
     /// Model names by number, and numbers by name.
     pub(super) names: Vec<String>,
     pub(super) numbers: HashMap<String, u32>,
@@ -67,6 +70,7 @@ impl Around {
         Self {
             field,
             radius,
+            reach: 1.0,
             names: Vec::new(),
             numbers: HashMap::new(),
             asked: None,
@@ -88,7 +92,7 @@ impl Around {
 
     /// The models near `eye` with their places, and the low-detail ones seen beyond.
     fn ask(&mut self, eye: [f32; 3]) -> Asked {
-        let Sight { objects, others, linked } = self.field.sight(eye, self.radius);
+        let Sight { objects, others, linked } = self.field.sight(eye, self.radius * self.reach);
         let mut asked = Asked { linked, ..Asked::default() };
         self.takes_over.clear();
         for seen in objects {
@@ -216,6 +220,17 @@ impl Source for Around {
         }
         let loaded = self.field.load(&names);
         ready(loaded.into_iter().filter_map(|(name, model)| Some((*self.numbers.get(&name)?, name, model))).collect())
+    }
+
+    fn read(&self, models: &[u32]) -> Vec<(u32, LoadedModel)> {
+        let names: Vec<String> = models.iter().filter_map(|m| self.names.get(*m as usize).cloned()).collect();
+        let loaded = self.field.load(&names);
+        loaded.into_iter().filter_map(|(name, model)| Some((*self.numbers.get(&name)?, model))).collect()
+    }
+
+    fn set_reach(&mut self, reach: f32) {
+        self.reach = reach;
+        (self.asked, self.settled) = (None, None);
     }
 
     fn set_levels(&mut self, levels: Levels) {

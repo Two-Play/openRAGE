@@ -249,6 +249,11 @@ impl LoadedModel {
         self.collect_materials();
     }
 
+    /// How many bytes its meshes take in memory.
+    pub fn shape_bytes(&self) -> usize {
+        self.drawables.iter().flat_map(|(_, d)| &d.meshes).map(rage_formats::drawable::Mesh::bytes).sum()
+    }
+
     /// Lets go of the shared textures: what shows the model has them.
     pub fn forget_shared(&mut self) {
         self.shared = Vec::new();
