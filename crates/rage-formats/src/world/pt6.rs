@@ -23,12 +23,15 @@
 //!   archive's name says samplers, so textures are likely.
 //!
 //! Not read: the object at root `0x08`, the list at `0x20` (29 pairs of
-//! hashes, the same bytes in every file), what follows the maps, and all of a
-//! rule but its name.
+//! hashes, the same bytes in every file) and what follows the maps. What rules
+//! hold besides their name is read by [`model`].
 //!
 //! Found by looking at the files: all 226 of the game read this way.
 
 use rage_resource::{Resource, ResourceError};
+
+mod model;
+pub use model::model;
 
 /// Most slots and entries a hash map may have (the largest seen has 211 slots).
 const MAX_MAP: u32 = 1 << 16;

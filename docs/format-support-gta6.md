@@ -209,7 +209,7 @@ game.**
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
 | Scripts as code (`#script`) | not all instructions and tables are known |
-| Lists of facts as text (`#pm`, `#pt`, `#rd`, `#sm`, …) | only a part of the file is read |
+| Lists of facts as text (`#pm`, `#rd`, `#sm`, …) | only a part of the file is read |
 | Videos as pictures and WAV (`.bk2`) | there is no Bink 2 encoder |
 
 All of these can be exchanged as a whole file, in the game's own format.
@@ -322,7 +322,7 @@ pool writer meets:
 | `#hdat` height tiles | 1,476 | fully | fully | done as text | nothing known |
 | `#msk` terrain masks | 1,476 | values | nearly | done as text | meaning of values, four header bytes: keep |
 | `mhiu` height map of the interface | 2 | heights, as a picture | nearly | none | the last word of the header, which looks like a checksum |
-| `#pt` particles | 226 | names only | little | **C** | all of a rule but its name |
+| `#pt` particles | 226 | effects played in 3D, without their textures | curves well | done for the values of curves, in a window (Edit effects) or as text | the number of points: keep; which texture or model a rule shows, the shape of the places particles start in, the names of 14 curves |
 | `#fd` filters | 11 | entries | well | done as text | meaning of mode 2. The number that was unknown is a CRC-32 over the entries and is worked out anew |
 | `#jd` joint limits | 3 | angles | well | done as text | a word per joint and a hash per set: keep |
 | `#asd`, `#pmd`, `#datb` | 4 | not | not | swap whole file only | one or two files each, all with a layout of their own: too few to tell a rule from chance |

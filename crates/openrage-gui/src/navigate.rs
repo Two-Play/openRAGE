@@ -491,13 +491,24 @@ pub(crate) fn has_gta6_text(item: &Item) -> bool {
             .is_some_and(|form| form.can_import() && form.extension() == "txt")
 }
 
-/// A particle file (`.ypt`) of Red Dead Redemption 2, whose effects have a window of their own.
+/// A particle file, whose effects have a window of their own.
 pub(crate) fn is_particle_file(item: &Item) -> bool {
+    let extension = match file_types::open_game() {
+        Some(Game::Gta4) => ".wpfl",
+        Some(Game::Gta5(_) | Game::Rdr2) => ".ypt",
+        Some(Game::Gta6) => ".#pt",
+        None => return false,
+    };
     // a resource inside an archive, a plain file when it lies loose in a folder
     matches!(item.kind, ItemKind::Resource | ItemKind::File)
         && item.mark != Some(Mark::Removed)
-        && item.name.to_ascii_lowercase().ends_with(".ypt")
-        && game_label() == "RDR2"
+        && item.name.to_ascii_lowercase().ends_with(extension)
+}
+
+/// Whether a double-click on a particle file opens its effects: not where it also holds textures and models to look
+/// at (GTA V).
+pub(crate) fn opens_effects(item: &Item) -> bool {
+    is_particle_file(item) && !matches!(file_types::open_game(), Some(Game::Gta5(_)))
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
@@ -515,7 +526,7 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
 pub(crate) fn is_openable(item: &Item) -> bool {
     item.vpath.is_some()
         || item.kind.is_container()
-        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name) && !is_particle_file(item))
+        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name) && !opens_effects(item))
         || (item.kind == ItemKind::File && browser::is_audio(&item.name))
 }
 

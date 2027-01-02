@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use rage_core::bytes::LeRead as _;
 use rage_core::game::Game;
 use rage_formats::{ypt_model, ypt_script};
 use rage_resource::Resource;
@@ -20,7 +21,7 @@ pub enum TextFile {
     Form(TextForm),
     /// A file of GTA VI.
     Gta6(Form6),
-    /// The particle effects of Red Dead Redemption 2 (`.ypt`, [`rage_formats::ypt_script`]).
+    /// The particle effects of Red Dead Redemption 2 or GTA V (`.ypt`, [`rage_formats::ypt_script`]).
     Particles,
 }
 
@@ -41,6 +42,7 @@ impl TextFile {
         let table = |has: fn(Kind) -> bool| Kind::of(name).filter(|k| has(*k)).map(Self::Table);
         match game {
             Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_xml())),
+            Game::Gta5(_) if crate::textures::is_particles(name) => Some(Self::Particles),
             Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::in_gta5)),
             Game::Rdr2 if texttable::is_rdr2_text_table(name) => Some(Self::Table(Kind::Yldb)),
             Game::Rdr2 if crate::textures::is_particles(name) => Some(Self::Particles),
@@ -92,7 +94,7 @@ impl TextFile {
             Self::Table(kind) => texttable::to_text(kind, data)?.0,
             Self::Form(form) => form.to_text(game, data)?.0,
             Self::Gta6(form) => form.to_text(name, data)?,
-            Self::Particles => ypt_script::export(&ypt_model::parse(&particles(data)?)?),
+            Self::Particles => particles_to_text(data)?,
         })
     }
 
@@ -112,17 +114,47 @@ impl TextFile {
     }
 }
 
+/// Whether `data` is a resource file of GTA V.
+fn is_gta5(data: &[u8]) -> bool {
+    data.starts_with(b"RSC7")
+}
+
+fn particles_to_text(data: &[u8]) -> Result<String> {
+    Ok(if is_gta5(data) {
+        ypt_script::export_values(&ypt_model::parse(&gta5_particles(data)?.0)?)
+    } else {
+        ypt_script::export(&ypt_model::parse(&particles(data)?)?)
+    })
+}
+
+/// GTA V's particle file `data` and its page flags.
+pub(crate) fn gta5_particles(data: &[u8]) -> Result<(Resource, (u32, u32))> {
+    let res = Resource::from_rsc7(data)?;
+    anyhow::ensure!(ypt_model::GTA5_VERSIONS.contains(&res.version), "not a particle file of GTA V");
+    let flags = data.u32_at(8).zip(data.u32_at(12)).context("not a particle file of GTA V")?;
+    Ok((res, flags))
+}
+
 /// The particle file `data`, as it is outside an archive.
-fn particles(data: &[u8]) -> Result<Resource> {
+pub(crate) fn particles(data: &[u8]) -> Result<Resource> {
     rage_rpf::rpf8::parse_resource_file(data).context("not a Red Dead Redemption 2 particle file")
 }
 
 /// The particle file with the changed and added lines of its text; `None` if there are none.
 fn particles_from_text(text: &str, original: &[u8]) -> Result<Option<Vec<u8>>> {
+    if is_gta5(original) {
+        let (res, flags) = gta5_particles(original)?;
+        let Some(new) = ypt_script::apply_values(&res, &ypt_model::parse(&res)?, text)? else { return Ok(None) };
+        return Ok(Some(rage_resource::builder::repack(&new, flags.0, flags.1)?));
+    }
     let res = particles(original)?;
-    let Some(new) = ypt_script::apply_text(&res, text)? else { return Ok(None) };
-    let raw = rage_rpf::rpf8::resource_file_with_pages(original, &new).context("cannot write the file")?;
-    rage_rpf::rpf8::oodle_stored_resource_file(&raw).context("cannot pack the file").map(Some)
+    ypt_script::apply_text(&res, text)?.map(|new| rdr2_particle_file(original, &new)).transpose()
+}
+
+/// Red Dead Redemption 2's particle file `original` with the pages `new`.
+pub(crate) fn rdr2_particle_file(original: &[u8], new: &Resource) -> Result<Vec<u8>> {
+    let raw = rage_rpf::rpf8::resource_file_with_pages(original, new).context("cannot write the file")?;
+    rage_rpf::rpf8::oodle_stored_resource_file(&raw).context("cannot pack the file")
 }
 
 /// The text of a file that GTA IV's image archives (`.img`) hold in whole sectors: without the zeros it is filled
@@ -197,7 +229,7 @@ mod tests {
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
         assert_eq!(games("a.ypmd"), [false, false, true, false]);
-        assert_eq!(games("a.ypt"), [false, false, true, false]);
+        assert_eq!(games("a.ypt"), [false, true, true, false]);
         assert_eq!(games("a.mrf"), [false, true, true, true]);
         assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);

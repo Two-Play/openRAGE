@@ -1,11 +1,12 @@
-//! The text form of a Red Dead Redemption 2 particle file (`.ypt`): one `set` line per keyframe list, and
-//! script lines to rename, copy and change rules. Used by `openrage ypt` and by the text editor of the GUI.
+//! The text form of a particle file of Red Dead Redemption 2, GTA V (`.ypt`) or GTA VI (`.#pt`): one `set` line per keyframe list, and
+//! for Red Dead Redemption 2 script lines to rename, copy and change rules. Used by `openrage ypt` and by the GUI.
 
-use crate::world::ypt_edit::{EditError, KeyEdit, Kind, Ypt};
+use crate::world::ypt_edit::{EditError, KeyEdit, Kind, Ypt, write_in_place};
 use crate::world::ypt_model::{self, Key};
 use rage_resource::Resource;
 
-fn fmt_keys(keys: &[Key]) -> String {
+/// The points of a curve as a `set` line has them.
+pub fn keys_text(keys: &[Key]) -> String {
     keys.iter()
         .map(|k| format!("{}:{}", k.time, k.value.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")))
         .collect::<Vec<_>>()
@@ -14,10 +15,17 @@ fn fmt_keys(keys: &[Key]) -> String {
 
 /// `set` lines for every keyframe list, so that an export can be edited and applied again.
 pub fn export(model: &ypt_model::ParticleModel) -> String {
-    let mut out = format!(
-        "# {}.ypt: change values, or add lines such as `rename OLD NEW` and `clone effect OLD NEW`, then import it\n",
-        model.name
-    );
+    let what = "change values, or add lines such as `rename OLD NEW` and `clone effect OLD NEW`, then import it";
+    export_with(model, what)
+}
+
+/// The same for GTA V and GTA VI, whose curves keep their number of points ([`apply_values`]).
+pub fn export_values(model: &ypt_model::ParticleModel) -> String {
+    export_with(model, "change values, then import it; curves keep their number of points")
+}
+
+fn export_with(model: &ypt_model::ParticleModel, what: &str) -> String {
+    let mut out = format!("# {}: {what}\n", model.name);
     for e in &model.effects {
         out.push_str(&format!("# effect {}\n", e.name));
         for ev in &e.events {
@@ -31,7 +39,7 @@ pub fn export(model: &ypt_model::ParticleModel) -> String {
         let mut seen = std::collections::HashMap::new();
         for l in em.keyframes.iter().filter(|l| !l.keys.is_empty()) {
             let i = seen.entry(l.name.clone()).or_insert(0usize);
-            out.push_str(&format!("set emitter {} {}#{}={}\n", em.name, l.name, i, fmt_keys(&l.keys)));
+            out.push_str(&format!("set emitter {} {}#{}={}\n", em.name, l.name, i, keys_text(&l.keys)));
             *i += 1;
         }
     }
@@ -39,7 +47,7 @@ pub fn export(model: &ypt_model::ParticleModel) -> String {
         let mut seen = std::collections::HashMap::new();
         for l in p.behaviours.iter().flat_map(|b| &b.keyframes).filter(|l| !l.keys.is_empty()) {
             let i = seen.entry(l.name.clone()).or_insert(0usize);
-            out.push_str(&format!("set particle {} {}#{}={}\n", p.name, l.name, i, fmt_keys(&l.keys)));
+            out.push_str(&format!("set particle {} {}#{}={}\n", p.name, l.name, i, keys_text(&l.keys)));
             *i += 1;
         }
     }
@@ -145,9 +153,7 @@ fn run_look(y: &mut Ypt, w: &[&str], line: &str) -> Result<String, EditError> {
 /// there are no such lines.
 pub fn apply_text(res: &Resource, text: &str) -> Result<Option<Resource>, EditError> {
     let model = ypt_model::parse(res).map_err(|e| EditError(e.to_string()))?;
-    let known: std::collections::HashSet<String> = export(&model).lines().map(|l| l.trim().to_owned()).collect();
-    let lines = text.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
-    let new: Vec<(usize, &str)> = lines.filter(|(_, l)| !known.contains(*l)).collect();
+    let new = new_lines(&model, text);
     if new.is_empty() {
         return Ok(None);
     }
@@ -156,6 +162,57 @@ pub fn apply_text(res: &Resource, text: &str) -> Result<Option<Resource>, EditEr
         run_line(&mut y, line).map_err(|e| EditError(format!("line {}: {line}: {e}", at + 1)))?;
     }
     Ok(Some(y.to_resource()))
+}
+
+/// The numbered lines of `text` that say something the export of the file does not.
+fn new_lines<'a>(model: &ypt_model::ParticleModel, text: &'a str) -> Vec<(usize, &'a str)> {
+    let known: std::collections::HashSet<String> = export(model).lines().map(|l| l.trim().to_owned()).collect();
+    let lines = text.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+    lines.filter(|(_, l)| !known.contains(*l)).collect()
+}
+
+/// [`apply_text`] for the file `res` of GTA V or GTA VI, whose model is `model`: values change where they are, nothing
+/// else can.
+pub fn apply_values(
+    res: &Resource,
+    model: &ypt_model::ParticleModel,
+    text: &str,
+) -> Result<Option<Resource>, EditError> {
+    let new = new_lines(model, text);
+    if new.is_empty() {
+        return Ok(None);
+    }
+    let mut out = res.clone();
+    for (at, line) in new {
+        set_values(&mut out, model, line).map_err(|e| EditError(format!("line {}: {line}: {e}", at + 1)))?;
+    }
+    Ok(Some(out))
+}
+
+/// Runs one `set` line on the file `res` of GTA V or GTA VI, whose model is `model`.
+pub fn set_values(res: &mut Resource, model: &ypt_model::ParticleModel, line: &str) -> Result<(), EditError> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let ["set", kind, rule, spec] = words.as_slice() else {
+        return Err(EditError("only values can be changed in particle files of this game (`set …`)".into()));
+    };
+    let edit = KeyEdit::parse(spec)?;
+    let lists: Vec<&ypt_model::KeyframeList> = match self::kind(kind)? {
+        Kind::Emitters => model.emitters.iter().filter(|r| r.name == *rule).flat_map(|r| &r.keyframes).collect(),
+        Kind::Particles => {
+            let rules = model.particles.iter().filter(|r| r.name == *rule);
+            rules.flat_map(|r| &r.behaviours).flat_map(|b| &b.keyframes).collect()
+        }
+        Kind::Effects => Vec::new(),
+    };
+    let named = lists.into_iter().filter(|l| l.name == edit.property && !l.keys.is_empty());
+    let chosen: Vec<_> = named.enumerate().filter(|(i, _)| edit.index.is_none_or(|n| n == *i)).collect();
+    if chosen.is_empty() {
+        return Err(EditError(format!("no keyframe list for '{}' in {kind} '{rule}'", edit.property)));
+    }
+    for (_, list) in chosen {
+        write_in_place(res, list, &edit.keys_for(list))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

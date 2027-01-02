@@ -1,9 +1,9 @@
-// The ParticleWindow: a Red Dead Redemption 2 particle file as effects, their parts and the values of each part.
+// The ParticleWindow: a particle file as effects, their parts and the values of each part, the effect played in 3D.
 // All user-visible strings go through @tr() so the UI can be translated.
 
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Button, CopyText, Dialog, EditModeStrip, UnlockDialog, WindowFooter } from "../widgets.slint";
+import { AccentButton, Button, CopyText, Dialog, EditModeStrip, ModelControls, UnlockDialog, WindowFooter } from "../widgets.slint";
 
 /// A line of the values list: a heading (what the values are) or one keyframe (a point of the curve).
 export struct ParticleRow {
@@ -106,8 +106,8 @@ export component ParticleWindow inherits Window {
     in property <bool> write-in-game;
     title: (root.modified ? "• " : "") + root.heading + " — OpenRAGE";
     icon: @image-url("../logo.svg");
-    preferred-width: 1180px;
-    preferred-height: 780px;
+    preferred-width: 1240px;
+    preferred-height: 860px;
     min-width: 820px;
     min-height: 420px;
     background: Theme.background;
@@ -134,7 +134,15 @@ export component ParticleWindow inherits Window {
     in-out property <string> copy-name;
     in property <image> preview;
     in property <bool> preview-empty;
+    /// Some of it is made as the game says (by speed or the like), here a few at a time.
+    in property <bool> preview-guessed;
+    out property <length> preview-width: preview-area.width;
+    out property <length> preview-height: preview-area.height;
+    /// Whether effects can be copied in this game.
+    in property <bool> can-copy;
     callback restart();
+    callback orbit(float, float);
+    callback zoom(float);
 
     callback pick-effect(int);
     callback pick-part(int);
@@ -231,7 +239,7 @@ export component ParticleWindow inherits Window {
             spacing: Theme.space-l;
             // 1. effects
             VerticalLayout {
-                width: 280px;
+                width: 260px;
                 spacing: Theme.space-s;
                 Text { text: @tr("1. Effect"); font-weight: 600; color: Theme.text; }
                 Text {
@@ -246,12 +254,12 @@ export component ParticleWindow inherits Window {
                     current: root.effect;
                     picked(i) => { root.pick-effect(i); }
                 }
-                Text {
+                if root.can-copy: Text {
                     text: @tr("Make a copy of this effect");
                     font-size: Theme.font-small;
                     color: Theme.text-muted;
                 }
-                HorizontalLayout {
+                if root.can-copy: HorizontalLayout {
                     spacing: Theme.space-s;
                     Rectangle {
                         horizontal-stretch: 1;
@@ -286,7 +294,7 @@ export component ParticleWindow inherits Window {
             }
             // 2. parts
             VerticalLayout {
-                width: 280px;
+                width: 260px;
                 spacing: Theme.space-s;
                 Text { text: @tr("2. Part of the effect"); font-weight: 600; color: Theme.text; }
                 Text {
@@ -307,8 +315,8 @@ export component ParticleWindow inherits Window {
                 horizontal-stretch: 1;
                 spacing: Theme.space-s;
                 Text { text: @tr("3. Values"); font-weight: 600; color: Theme.text; }
-                Rectangle {
-                    height: 190px;
+                preview-area := Rectangle {
+                    height: max(160px, root.height * 0.36);
                     border-radius: Theme.radius-m;
                     border-width: 1px;
                     border-color: Theme.card-outline;
@@ -319,6 +327,13 @@ export component ParticleWindow inherits Window {
                         height: 100%;
                         source: root.preview;
                         image-fit: contain;
+                        accessible-role: AccessibleRole.image;
+                        accessible-label: root.heading;
+                    }
+                    ModelControls {
+                        orbit(dx, dy) => { root.orbit(dx / 1px, dy / 1px); }
+                        zoom(d) => { root.zoom(d); }
+                        pressed-down => { keys.focus(); }
                     }
                     if root.preview-empty: Text {
                         text: @tr("This effect makes no particles to draw.");
@@ -334,10 +349,21 @@ export component ParticleWindow inherits Window {
                         text: @tr("Restart");
                         clicked => { root.restart(); }
                     }
+                    if root.preview-guessed: Text {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 120px;
+                        wrap: word-wrap;
+                        text: @tr("The game decides how many particles there are, for example by speed. Shown are a few.");
+                        font-size: Theme.font-small;
+                        color: #c9ccd6;
+                    }
                     Text {
                         x: 10px;
-                        y: parent.height - 20px;
-                        text: @tr("Approximate view from the side: the game draws textures and shaders.");
+                        y: parent.height - self.height - 6px;
+                        width: parent.width - 20px;
+                        wrap: word-wrap;
+                        text: @tr("Drag to rotate · scroll to zoom") + " · " + @tr("Approximate: models, trails and textures of other files are soft spots.");
                         font-size: Theme.font-small;
                         color: #8a8fa0;
                     }

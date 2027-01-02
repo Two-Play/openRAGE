@@ -599,7 +599,7 @@ component FileItem inherits Rectangle {
             if item.can-edit-particles: MenuItem {
                 title: @tr("Edit effects");
                 icon: @image-url("../icons/menu/text.svg");
-                activated => { root.action("edit"); }
+                activated => { root.action("effects"); }
             }
             if item.is-meta: MenuItem {
                 title: item.can-edit-xml ? @tr("Edit as XML") : @tr("Show as XML");

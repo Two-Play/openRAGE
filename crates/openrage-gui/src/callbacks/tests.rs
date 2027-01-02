@@ -320,6 +320,7 @@ fn actions_on_a_missing_row_do_nothing() {
     ui.set_file_selected(3);
     for action in [
         "edit",
+        "effects",
         "system",
         "swf",
         "text-export",

@@ -116,7 +116,8 @@ fn the_duration_is_the_longest_emitter_plus_its_particles_life() {
         ..Default::default()
     };
     let list = EffectList { emitters: vec![emitter(1.0, [0.5, 2.0]), emitter(4.0, [0.0, 0.0])], ..Default::default() };
-    let event = |emitter| EffectEvent { emitter, particle: 0, playback_rate: [1.0; 2], zoom: [1.0; 2] };
+    let event =
+        |emitter| EffectEvent { emitter, particle: 0, playback_rate: [1.0; 2], zoom: [1.0; 2], ..Default::default() };
     let fx = EffectRule { name: String::new(), events: vec![event(0), event(1)] };
     assert_eq!(fx.duration(&list), 4.0);
     let first = EffectRule { name: String::new(), events: vec![event(0)] };
@@ -173,7 +174,7 @@ fn a_minimal_sprite_has_24_properties_and_clamped_frames() {
     assert!(list.errors.is_empty(), "{:?}", list.errors);
     let p = &list.particles[0];
     assert_eq!((p.name.as_str(), p.kind, p.additive), ("bad", ParticleKind::Sprite, false));
-    assert_eq!(p.frames, Frames { start_max: 0, last: 0, columns: 1, rows: 1 });
+    assert_eq!(p.frames, Frames { start_min: 0, start_max: 0, last: 0, columns: 1, rows: 1 });
     assert_eq!(p.properties.len(), 24);
     assert_eq!((p.shader.as_str(), p.technique.as_str(), p.texture.as_deref()), ("", "", None));
 }
@@ -189,7 +190,7 @@ fn only_blend_mode_seven_is_additive_and_frame_grids_are_capped() {
     });
     let p = &list.particles[0];
     assert!(p.additive);
-    assert_eq!(p.frames, Frames { start_max: 9, last: 31, columns: 64, rows: 4 });
+    assert_eq!(p.frames, Frames { start_min: 0, start_max: 9, last: 31, columns: 64, rows: 4 });
     assert!(!with_particle(b"ptxsprite\0", |m| m.u32(PARTICLE + 0x104, 6)).particles[0].additive);
 }
 
@@ -351,7 +352,10 @@ fn events_with_emitter_and_particle_become_effect_events() {
     });
     assert!(list.errors.is_empty(), "{:?}", list.errors);
     let ev = &list.effects[0].events[0];
-    assert_eq!(*ev, EffectEvent { emitter: 0, particle: 0, playback_rate: [0.5, 2.0], zoom: [3.0, 4.0] });
+    assert_eq!(
+        *ev,
+        EffectEvent { emitter: 0, particle: 0, playback_rate: [0.5, 2.0], zoom: [3.0, 4.0], ..Default::default() }
+    );
     assert_eq!(list.other_events, 0);
 }
 
@@ -384,7 +388,7 @@ fn the_other_two_lists_have_their_fields_elsewhere() {
     assert!(list.errors.is_empty(), "{:?}", list.errors);
     let (particle, effect) = (&list.particles[0], &list.effects[0]);
     assert_eq!((particle.name.as_str(), effect.name.as_str(), effect.events.len()), ("sparks", "sparks", 1));
-    assert_eq!(particle.frames, Frames { start_max: 3, last: 0, columns: 2, rows: 4 });
+    assert_eq!(particle.frames, Frames { start_min: 0, start_max: 3, last: 0, columns: 2, rows: 4 });
     assert_eq!((particle.properties.len(), particle.property(prop::FRAME_RATE).at(0.0)[0]), (22, 5.0));
     let (text, sections) = text::to_text(&res).unwrap();
     assert_eq!(sections, 3);

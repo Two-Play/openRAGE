@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use rage_formats::anim::{filter6, limits6, ycd_write};
 use rage_formats::ybn_write::gta6 as collision;
 use rage_formats::ycd_write::gta6::Kind as Motions;
-use rage_formats::{hmap, msk};
+use rage_formats::{hmap, msk, pt6, ypt_script};
 use rage_resource::Resource;
 use rage_rpf::rpf9::loose;
 
@@ -29,6 +29,8 @@ pub enum Form {
     Collision,
     /// Clip dictionaries (`.#cd`) and animation dictionaries (`.#ad`), as XML.
     Motions(Motions),
+    /// Particle effects (`.#pt`): the values of their curves.
+    Particles,
     /// A list of what the file holds, which cannot be put back.
     List,
 }
@@ -43,6 +45,7 @@ impl Form {
             "#fd" => Self::Filters,
             "#jd" => Self::JointLimits,
             "#bn" => Self::Collision,
+            "#pt" => Self::Particles,
             "#cd" => Self::Motions(Motions::Clips),
             "#ad" => Self::Motions(Motions::Animations),
             _ if facts::is_listed(&lower) => Self::List,
@@ -65,6 +68,7 @@ impl Form {
             Self::Collision => "GTA VI collision",
             Self::Motions(Motions::Clips) => "GTA VI clip dictionary",
             Self::Motions(Motions::Animations) => "GTA VI animation dictionary",
+            Self::Particles => "GTA VI particle effects",
             Self::List => "GTA VI list of contents",
         }
     }
@@ -81,15 +85,24 @@ impl Form {
 
     /// The file called `name` as text.
     pub fn to_text(self, name: &str, data: &[u8]) -> Result<String> {
-        Ok(match self {
-            Self::HeightTile => hmap::parse(data)?.to_text(),
-            Self::MaskTile => msk::parse(data)?.to_text(),
-            Self::Filters => filter6::parse(&resource(data)?.0)?.to_text(),
-            Self::JointLimits => limits6::parse(&resource(data)?.0)?.to_text(),
-            Self::Collision => collision::to_xml(&resource(data)?.0)?,
-            Self::Motions(kind) => ycd_write::gta6::to_xml(&resource(data)?.0, kind)?,
-            Self::List => facts::list_text(&name.to_ascii_lowercase(), data)?,
-        })
+        match self {
+            Self::HeightTile => Ok(hmap::parse(data)?.to_text()),
+            Self::MaskTile => Ok(msk::parse(data)?.to_text()),
+            Self::List => facts::list_text(&name.to_ascii_lowercase(), data),
+            _ => self.resource_text(&resource(data)?.0),
+        }
+    }
+
+    /// A resource as text.
+    fn resource_text(self, res: &Resource) -> Result<String> {
+        match self {
+            Self::Filters => Ok(filter6::parse(res)?.to_text()),
+            Self::JointLimits => Ok(limits6::parse(res)?.to_text()),
+            Self::Collision => collision::to_xml(res).map_err(Into::into),
+            Self::Motions(kind) => ycd_write::gta6::to_xml(res, kind).map_err(Into::into),
+            Self::Particles => Ok(ypt_script::export_values(&pt6::model(res)?)),
+            Self::HeightTile | Self::MaskTile | Self::List => bail!("files of this kind are no resources"),
+        }
     }
 
     /// The file an edited text stands for; `None` if the text changes nothing.
@@ -103,6 +116,9 @@ impl Form {
             Self::Motions(kind) => {
                 return with_resource(original, |old| Ok(ycd_write::gta6::from_xml(text, old, kind)?));
             }
+            Self::Particles => {
+                return with_resource(original, |old| Ok(ypt_script::apply_values(old, &pt6::model(old)?, text)?));
+            }
             Self::List => bail!("this list is only to read: files of this kind cannot be written yet"),
         };
         with_resource(original, |old| Ok(edit(text, old)?))
@@ -110,7 +126,10 @@ impl Form {
 }
 
 /// The file with what `edit` makes of its resource; `None` if that is nothing new.
-fn with_resource(original: &[u8], edit: impl FnOnce(&Resource) -> Result<Option<Resource>>) -> Result<Option<Vec<u8>>> {
+pub(crate) fn with_resource(
+    original: &[u8],
+    edit: impl FnOnce(&Resource) -> Result<Option<Resource>>,
+) -> Result<Option<Vec<u8>>> {
     let (old, trailer) = resource(original)?;
     let Some(new) = edit(&old)? else { return Ok(None) };
     let trailer = trailer.with_system_len(new.system.len()).context("the file got too large")?;
@@ -118,7 +137,7 @@ fn with_resource(original: &[u8], edit: impl FnOnce(&Resource) -> Result<Option<
 }
 
 /// A resource as Extract saves it, and its trailer.
-pub(super) fn resource(data: &[u8]) -> Result<(Resource, loose::Trailer)> {
+pub(crate) fn resource(data: &[u8]) -> Result<(Resource, loose::Trailer)> {
     let (content, trailer) = loose::split(data).context("not a resource as Extract saves it")?;
     let (system, graphics) = content.split_at_checked(trailer.parts().0 as usize).context("the file is cut off")?;
     Ok((Resource { version: 0, system: system.to_vec(), graphics: graphics.to_vec() }, trailer))

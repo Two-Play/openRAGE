@@ -42,7 +42,13 @@ fn effect_event(res: &Resource, ev: u64, index: &RuleIndex) -> Result<Option<Eff
         return Ok(None);
     };
     let pair = |at: u64| -> Result<[f32; 2], ResourceError> { Ok([f32_at(res, at)?, f32_at(res, at + 4)?]) };
-    Ok(Some(EffectEvent { emitter, particle, playback_rate: pair(ev + 0x20)?, zoom: pair(ev + 0x28)? }))
+    Ok(Some(EffectEvent {
+        emitter,
+        particle,
+        playback_rate: pair(ev + 0x20)?,
+        zoom: pair(ev + 0x28)?,
+        ..Default::default()
+    }))
 }
 
 fn effect_rule(

@@ -124,6 +124,7 @@ const COUNTED: &[&str] = &[
     " names to try",
     " native names",
     " objects",
+    " parts",
     " people",
     " problem(s)",
     " props",

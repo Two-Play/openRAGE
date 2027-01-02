@@ -170,7 +170,7 @@ impl State {
 const WATER_STEP: Duration = Duration::from_millis(50);
 
 /// Another number for each scene.
-fn scene_number() -> u64 {
+pub(crate) fn scene_number() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
