@@ -188,7 +188,7 @@ fn rebuild(meta: &Meta, padding: &Padding, xml: &str) -> R<Built> {
     let root = doc.root_element();
     let hash = meta.block(meta.root_block).ok_or("the file has no root block")?.name;
     let expected = names::field(hash);
-    if root.tag_name().name() != expected {
+    if !names::means(root.tag_name().name(), hash) {
         return Err(format!("the root element is <{}>, the file needs <{expected}>", root.tag_name().name()));
     }
     // (Older versions of OpenRAGE wrote name="".)

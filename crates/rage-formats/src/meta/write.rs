@@ -56,7 +56,7 @@ impl Meta {
         let root = doc.root_element();
         let hash = self.block(self.root_block).ok_or("no root block")?.name;
         let (name, expected) = (root.tag_name().name(), names::field(hash));
-        if names::parse(name) != hash {
+        if !names::means(name, hash) {
             return Err(format!("the XML holds a {name}, the original file a {expected}"));
         }
         let mut data = Data::new(self, separate.clone());

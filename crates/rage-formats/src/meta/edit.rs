@@ -564,7 +564,7 @@ fn enum_value(values: Option<&Vec<(u32, i64)>>, size: usize, old: &[u8], text: &
 
 /// Whether the text stands for this hash: `hash_…`, or the name in another case than the list has.
 fn same_hash(hash: u32, text: &str) -> bool {
-    names::parse(text) == hash
+    names::means(text, hash)
 }
 
 /// The bits set in a field of flags: the name of each, or `bit` and its number.

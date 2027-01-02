@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rage_core::hash::joaat;
+use rage_core::hash::{jenkins_bytes, joaat};
 use roxmltree::{Document, Node};
 
 /// Checks that everything `wanted` says is in `read`, the XML read back from the written file:
@@ -93,14 +93,16 @@ fn same_word(a: &str, b: &str) -> bool {
 
 /// The same name, or one is the hash of the other (`hash_89ABCDEF`).
 fn same_name(a: &str, b: &str) -> bool {
-    a == b || hash(a) == hash(b)
+    a == b || hashes(a).iter().any(|h| hashes(b).contains(h))
 }
 
-fn hash(name: &str) -> u32 {
+/// The hashes a name can stand for: in lowercase, as asset names are hashed, and
+/// as spelled, as field names are.
+fn hashes(name: &str) -> [u32; 2] {
     name.strip_prefix("hash_")
         .filter(|hex| hex.len() == 8)
         .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-        .unwrap_or_else(|| joaat(name))
+        .map_or_else(|| [joaat(name), jenkins_bytes(name.as_bytes())], |h| [h, h])
 }
 
 #[cfg(test)]
@@ -114,6 +116,8 @@ mod tests {
         assert_eq!(says_all(wanted, read), Ok(()));
         let name = format!("<A><c>hash_{:08X}</c></A>", joaat("room"));
         assert_eq!(says_all(&name, "<A><c>Room</c></A>"), Ok(()));
+        let field = format!("<A><hash_{:08X}/></A>", jenkins_bytes(b"fooBar"));
+        assert_eq!(says_all("<A><fooBar/></A>", &field), Ok(()));
     }
 
     #[test]
