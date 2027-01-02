@@ -1,4 +1,5 @@
-//! GTA VI's packed channels: delta-coded values in eight interleaved lanes.
+//! Packed float channels: delta-coded values in interleaved lanes
+//! (RDR2's kind 9 with four lanes, GTA VI's kind 10 with eight).
 
 use rage_resource::ResourceError;
 
@@ -6,21 +7,24 @@ use super::{bad, bits};
 
 /// Frames of a chunk of delta-coded values.
 const CHUNK_FRAMES: usize = 64;
-/// Lanes of a packed channel.
-const LANES: usize = 8;
 
-/// GTA VI's kind-10 channels, the values before quantum and offset. The
-/// parameters are those of linear floats, but `count3` is the number of
-/// 32-byte groups of packed deltas at the end (a word for each of eight
-/// lanes). In front of them, LSB first: per chunk of 64 frames the bit its
-/// deltas start at in the lanes (`count1` bits), per chunk its start value
-/// (`count2` bits), then per eight frames of a chunk a unary number, the bits
-/// of a delta there (zeros, then a one). Each lane has the deltas of every
-/// eighth frame; they are zigzag numbers and change the increment to the next
-/// frame, so the last one of a full chunk leads to the next chunk's start.
-/// Streams that do not add up (offsets, chunk starts, length) are refused.
-pub(super) fn packed_float(data: &[u8], frames: usize, counts: u32) -> Result<Vec<i64>, ResourceError> {
-    let p = Packed::new(data, frames, counts)?;
+/// RDR2's kind-9 (`LANES = 4`) and GTA VI's kind-10 (`LANES = 8`) packed
+/// channels, the values before quantum and offset. The parameters are those of
+/// linear floats, but the upper 16 bits of `counts` hold the number of
+/// `LANES * 4`-byte groups of packed deltas at the end (a word for each lane).
+/// In front of them, LSB first: per chunk of 64 frames the bit its deltas start
+/// at in the lanes (`count1` bits), per chunk its start value (`count2` bits),
+/// then per `LANES` frames of a chunk a unary number, the bits of a delta there
+/// (zeros, then a one). Each lane has the deltas of every `LANES`-th frame;
+/// they are zigzag numbers and change the increment to the next frame, so the
+/// last one of a full chunk leads to the next chunk's start. Streams that do
+/// not add up (offsets, chunk starts, length) are refused.
+pub(super) fn packed_float<const LANES: usize>(
+    data: &[u8],
+    frames: usize,
+    counts: u32,
+) -> Result<Vec<i64>, ResourceError> {
+    let p = Packed::<LANES>::new(data, frames, counts)?;
     let mut s = Stream { pos: p.chunks * (p.c1 + p.c2), lane_bit: 0, reached: None, out: Vec::with_capacity(frames) };
     for chunk in 0..p.chunks {
         p.chunk(&mut s, chunk, frames)?;
@@ -32,7 +36,7 @@ pub(super) fn packed_float(data: &[u8], frames: usize, counts: u32) -> Result<Ve
 }
 
 /// The layout of a packed channel's data.
-struct Packed<'a> {
+struct Packed<'a, const LANES: usize> {
     data: &'a [u8],
     /// Bits of a chunk's lane offset and of its start value.
     c1: usize,
@@ -54,11 +58,14 @@ struct Stream {
     out: Vec<i64>,
 }
 
-impl Packed<'_> {
-    fn new(data: &[u8], frames: usize, counts: u32) -> Result<Packed<'_>, ResourceError> {
-        let [c1, c2, groups, _] = counts.to_le_bytes().map(usize::from);
+impl<const LANES: usize> Packed<'_, LANES> {
+    fn new(data: &[u8], frames: usize, counts: u32) -> Result<Packed<'_, LANES>, ResourceError> {
+        let c1 = (counts & 0xFF) as usize;
+        let c2 = ((counts >> 8) & 0xFF) as usize;
+        let groups = (counts >> 16) as usize;
         let chunks = frames.div_ceil(CHUNK_FRAMES).max(1);
-        let lanes_at = data.len().checked_sub(groups * LANES * 4).ok_or_else(|| bad("packed channel cut off"))?;
+        let lane_bytes = groups.checked_mul(LANES * 4).ok_or_else(|| bad("packed channel cut off"))?;
+        let lanes_at = data.len().checked_sub(lane_bytes).ok_or_else(|| bad("packed channel cut off"))?;
         if c1 > 32 || c2 > 32 || (chunks * (c1 + c2)).div_ceil(8) > lanes_at {
             return Err(bad("impossible packed channel"));
         }
@@ -95,6 +102,9 @@ impl Packed<'_> {
             return Err(bad("packed channel whose chunks do not fit together"));
         }
         let n = (frames - chunk * CHUNK_FRAMES).min(CHUNK_FRAMES);
+        if n == 0 {
+            return Ok(());
+        }
         let (mut value, mut step) = (start, 0i64);
         s.out.push(value);
         for group in 0..n.saturating_sub(1).div_ceil(LANES) {

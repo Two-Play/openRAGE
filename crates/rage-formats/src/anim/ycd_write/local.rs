@@ -6,8 +6,8 @@ use rage_resource::{Resource, ResourceError};
 use super::super::clip::stored::{StoredChannel, stored_channels};
 use super::super::clip::{Layout, bad};
 use super::block::{
-    BlockId, CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column,
-    derived, fit_signs, is_static, normalize, quantized_in, single_float, track_channels,
+    BlockId, CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, QUANTIZE_FLOAT, assemble, canonical, column, derived,
+    fit_signs, is_static, normalize, quantized_in, single_float, track_channels,
 };
 use super::{NewAnimation, block_at, track_bits};
 
@@ -19,8 +19,8 @@ type Value = [f32; 4];
 /// The steps of a changed channel, so that it holds what it is given, and its other values if it cannot keep them.
 const FINE: f64 = 1e-6;
 
-/// The kind of curve whose values are only known at every 64th frame.
-const CURVE: usize = 9;
+/// RDR2's four-lane packed float channel.
+const PACKED: usize = 9;
 
 /// A sequence block of the template with the frames it holds.
 struct OldBlock {
@@ -126,43 +126,6 @@ fn same_bits(a: &[f32], b: &[f32]) -> bool {
     a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
 }
 
-/// Whether the new values of a curve are for the most part the ones its XML showed, which are not the real ones.
-fn keeps_guesses(old: &[f32], new: &[f32]) -> bool {
-    let still = |v: &[f32]| v.iter().all(|x| x.to_bits() == v[0].to_bits());
-    let near = old.iter().zip(new).filter(|(a, b)| f64::from((*a - *b).abs()) <= PRECISION).count();
-    near * 2 > old.len() || (still(old) && still(new))
-}
-
-/// Refuses to write the values shown for a curve that is not read in full in place of the curve.
-fn check_curves(channels: &[&StoredChannel], change: &Change, name: &str) -> Result<(), ResourceError> {
-    for c in channels.iter().filter(|c| c.kind == CURVE) {
-        let (old, new) = (column(change.old, c.component), column(&change.new, c.component));
-        if !same_bits(&old, &new) && keeps_guesses(&old, &new) {
-            return Err(bad(format!(
-                "{name}: track {} is stored as a curve of which only every 64th frame can be read, so single values \
-                 of it cannot be changed: give all its frames new values, or leave them as they are",
-                c.track
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// [`check_curves`] for an animation that is written as a whole: curves without a change would be lost too.
-fn check_whole(channels: &[&StoredChannel], change: &Change, name: &str) -> Result<(), ResourceError> {
-    let guessed = |c: &&&StoredChannel| {
-        let (old, new) = (column(change.old, c.component), column(&change.new, c.component));
-        c.kind == CURVE && !old.is_empty() && keeps_guesses(&old, &new)
-    };
-    channels.iter().find(guessed).map_or(Ok(()), |c| {
-        Err(bad(format!(
-            "{name}: track {} is stored as a curve of which only every 64th frame can be read, so the number of \
-             frames can only be changed together with all its values",
-            c.track
-        )))
-    })
-}
-
 /// The channel with the changed frames in it. Its steps are divided by a power of two, so that the other frames keep
 /// their values to the bit; `None` if it has no steps or they do not reach.
 fn in_its_steps(stored: &StoredChannel, values: &[f32], changed: &[bool], fine: f64) -> Option<StoredChannel> {
@@ -221,7 +184,7 @@ fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
 
 /// Whether a channel gives one component.
 fn is_float(c: &StoredChannel) -> bool {
-    matches!(c.kind, 2..=6 | CURVE)
+    matches!(c.kind, 2..=6 | PACKED)
 }
 
 /// How many components a track of this format has without the one that can be derived.
@@ -278,7 +241,6 @@ fn track(k: usize, new: &NewAnimation, block: &OldBlock, change: &Change) -> Res
     if !change.changed.contains(&true) {
         return Ok(stored.into_iter().cloned().collect());
     }
-    check_curves(&stored, change, &new.name)?;
     let format = new.tracks[k].format;
     if new.single.contains(&k) {
         return Ok(vec![single_float(k, format, change.new[0][0])]);
@@ -306,17 +268,6 @@ fn changed_block(old: &NewAnimation, new: &NewAnimation, block: &OldBlock) -> Re
     assemble(&new.tracks, &channels, block.frames, &block.id, block.layout.kinds()).map(Some)
 }
 
-/// Refuses an animation that cannot be written as a whole without losing a curve.
-fn check_all(blocks: &[OldBlock], old: &NewAnimation, new: &NewAnimation) -> Result<(), ResourceError> {
-    for block in blocks {
-        for k in 0..new.tracks.len() {
-            let stored: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
-            check_whole(&stored, &change(old, new, k, block), &new.name)?;
-        }
-    }
-    Ok(())
-}
-
 /// New sequence blocks, each with the place of the pointer to it.
 type Blocks = Vec<(u64, Vec<u8>)>;
 
@@ -332,7 +283,7 @@ pub(super) fn changed_blocks(
     let blocks = old_blocks(res, at, old, layout)?;
     let frames = |a: &NewAnimation| a.values.first().map_or(0, Vec::len);
     if frames(old) != frames(new) {
-        return check_all(&blocks, old, new).map(|()| None);
+        return Ok(None);
     }
     if !holds(&blocks, frames(old)) {
         return Err(unknown_layout(&new.name));

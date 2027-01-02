@@ -298,9 +298,10 @@ fn read_channel(kind: u16, c: &mut Cursor, frames: usize) -> Result<Channel, Res
         3 => Ok(Channel::RawFloat { bit: 0 }),
         4 => read_quantize_float(c),
         5 => read_indirect_quantize_float(c),
-        6 | 9 => read_linear_float_channel(kind, c, frames),
+        6 => read_linear_float_channel(c, frames),
         7 | 8 => Ok(Channel::CachedQuaternion { index: 0 }),
-        10 => read_packed_channel(c, frames),
+        9 => read_packed_channel::<4>(c, frames),
+        10 => read_packed_channel::<8>(c, frames),
         k => Err(bad(format!("unknown animation channel type {k}"))),
     }
 }
@@ -335,115 +336,35 @@ fn read_indirect_quantize_float(c: &mut Cursor) -> Result<Channel, ResourceError
     Ok(Channel::IndirectQuantizeFloat { bit: 0, frame_bits, table })
 }
 
-/// Kinds 6 (GTA V linear floats) and 9 (RDR2).
-fn read_linear_float_channel(kind: u16, c: &mut Cursor, frames: usize) -> Result<Channel, ResourceError> {
+/// Kind 6 (GTA V linear floats).
+fn read_linear_float_channel(c: &mut Cursor, frames: usize) -> Result<Channel, ResourceError> {
     // `num_ints` covers the whole channel, this 16-byte header included.
     let start = c.pos;
     let num_ints = c.u32()? as usize;
     let counts = c.u32()?;
     let quantum = c.f32()?;
     let offset = c.f32()?;
-    let values = if kind == 9 {
-        chunk_starts(c.data, c.pos * 8, frames, counts, quantum, offset)
-    } else {
-        linear_float(c.data, c.pos * 8, frames, counts, quantum, offset)
-    };
+    let values = linear_float(c.data, c.pos * 8, frames, counts, quantum, offset);
     c.pos = start + (num_ints * 4).max(16);
     Ok(Channel::LinearFloat(values))
 }
 
-fn read_packed_channel(c: &mut Cursor, frames: usize) -> Result<Channel, ResourceError> {
+fn read_packed_channel<const LANES: usize>(c: &mut Cursor, frames: usize) -> Result<Channel, ResourceError> {
     let start = c.pos;
     let num_ints = c.u32()? as usize;
     let counts = c.u32()?;
     let quantum = c.f32()?;
     let offset = c.f32()?;
-    let words = c.data.get(c.pos..start + num_ints * 4).ok_or_else(|| bad("packed channel outside the block"))?;
-    let values = packed_float(words, frames, counts)?;
-    c.pos = start + num_ints * 4;
+    let end = start.checked_add(num_ints.saturating_mul(4)).ok_or_else(|| bad("packed channel outside the block"))?;
+    let words = c.data.get(c.pos..end).ok_or_else(|| bad("packed channel outside the block"))?;
+    let values = packed_float::<LANES>(words, frames, counts)?;
+    c.pos = end;
     Ok(Channel::LinearFloat(values.into_iter().map(|v| v as f32 * quantum + offset).collect()))
 }
 
 /// Delta-coded values in chunks of 64 frames: per chunk a bit offset and a
 /// start value, then per frame a delta of the increment (`count3` low bits,
 /// unary high bits, sign bit).
-/// RDR2's kind-9 channels. Known: per 64-frame chunk a bit offset (`count1`
-/// bits) and the exact start value (`count2` bits), as in GTA V's linear
-/// floats; then per chunk a 16-bit mask with a 0 for every group of four
-/// frames that has a key (where the value changes), followed by one unary
-/// code per key (the offsets count these code bits); then `count3` blocks of
-/// 128 bits whose coding of the values is not known yet (they take four
-/// `code + 1`-bit values per key). So the values are interpolated between
-/// the exact chunk starts across the frames that have keys, and held
-/// elsewhere; without a readable key mask, across the whole chunk.
-fn chunk_starts(data: &[u8], base: usize, frames: usize, counts: u32, quantum: f32, offset: f32) -> Vec<f32> {
-    const CHUNK: usize = 64;
-    let (c1, c2) = (counts & 0xFF, (counts >> 8) & 0xFF);
-    let chunks = frames.div_ceil(CHUNK).max(1);
-    let starts: Vec<f32> = (0..chunks)
-        .map(|i| bits(data, base + chunks * c1 as usize + i * c2 as usize, c2.min(32)) as f32 * quantum + offset)
-        .collect();
-    let spans = key_spans(data, base, frames, chunks, c1, c2);
-    (0..frames)
-        .map(|f| {
-            let (i, k) = (f / CHUNK, f % CHUNK);
-            let (start, end) = spans.as_ref().and_then(|s| s.get(i).copied().flatten()).unwrap_or((0, CHUNK));
-            let t = if k <= start {
-                0.0
-            } else if k >= end {
-                1.0
-            } else {
-                (k - start) as f32 / (end - start).max(1) as f32
-            };
-            match (starts.get(i), starts.get(i + 1)) {
-                (Some(a), Some(b)) => a + (b - a) * t,
-                (Some(a), None) => *a,
-                _ => 0.0,
-            }
-        })
-        .collect()
-}
-
-/// The frames of each chunk that have keys in a kind-9 channel: from the
-/// first keyed group of four frames to the end of the last (`None` for a
-/// chunk without keys). `None` when the key masks do not agree with the
-/// chunk offsets (an unexpected layout).
-fn key_spans(
-    data: &[u8],
-    base: usize,
-    frames: usize,
-    chunks: usize,
-    c1: u32,
-    c2: u32,
-) -> Option<Vec<Option<(usize, usize)>>> {
-    let groups = frames / 4;
-    let mut pos = base + chunks * (c1 + c2) as usize;
-    let end = data.len() * 8;
-    let mut code_bits = 0usize;
-    let mut spans = Vec::with_capacity(chunks);
-    for chunk in 0..chunks {
-        if bits(data, base + chunk * c1 as usize, c1.min(32)) as usize != code_bits {
-            return None;
-        }
-        let n = groups.saturating_sub(chunk * 16).min(16);
-        let keyed: Vec<usize> = (0..n).filter(|g| bits(data, pos + g, 1) == 0).collect();
-        pos += n;
-        for _ in &keyed {
-            let start = pos;
-            while pos < end && bits(data, pos, 1) == 0 {
-                pos += 1;
-            }
-            pos += 1;
-            code_bits += pos - start;
-        }
-        if pos > end {
-            return None;
-        }
-        spans.push(keyed.first().zip(keyed.last()).map(|(a, b)| (a * 4, (b + 1) * 4)));
-    }
-    Some(spans)
-}
-
 fn linear_float(data: &[u8], base: usize, frames: usize, counts: u32, quantum: f32, offset: f32) -> Vec<f32> {
     const CHUNK: usize = 64;
     let (c1, c2, c3) = (counts & 0xFF, (counts >> 8) & 0xFF, (counts >> 16) & 0xFF);
@@ -482,9 +403,9 @@ fn linear_float(data: &[u8], base: usize, frames: usize, counts: u32, quantum: f
     out
 }
 
-/// Which game's sequence blocks. RDR2 has a tenth channel kind after GTA V's
-/// nine (kind 9 here): floats with the parameters of GTA V's linear floats but
-/// another coding. GTA VI has an eleventh ([`packed_float`]).
+/// Which game's sequence blocks. RDR2 adds a tenth channel kind after GTA V's
+/// nine (kind 9, four-lane [`packed_float`]). GTA VI adds an eleventh (kind 10,
+/// eight-lane [`packed_float`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layout {
     GtaV,
@@ -1142,51 +1063,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rdr2_kind9_interpolates_chunk_starts() {
-        // Two chunks (100 frames): 4-bit offsets, then 8-bit starts 10 and 20.
-        let (c1, c2) = (4u32, 8u32);
-        let mut v: u64 = 0;
-        v |= 10 << (2 * c1);
-        v |= 20 << (2 * c1 + c2);
-        let data = v.to_le_bytes();
-        let values = chunk_starts(&data, 0, 100, c1 | c2 << 8, 1.0, 0.0);
-        assert_eq!(values.len(), 100);
-        assert_eq!(values[0], 10.0);
-        assert_eq!(values[32], 15.0);
-        assert_eq!(values[64], 20.0);
-        assert_eq!(values[99], 20.0);
+    fn rdr2_packed_floats() {
+        // Six frames: start 100, deltas for five frames across 4 lanes.
+        // Group 0 takes 3 bits (zigzag: +1, -1, +2, 0 -> 2, 1, 4, 0),
+        // group 1 takes 2 bits (lane 0: -2 -> 3).
+        let first: [u32; 4] = [2, 1, 4, 0];
+        let mut words = [0u32; 1 + 4];
+        // c1 = 0, c2 = 7: start 100, then unary 3 (0b1000) and 2 (0b100).
+        words[0] = 100 | 0b1000 << 7 | 0b100 << 11;
+        for (lane, z) in first.iter().enumerate() {
+            words[1 + lane] = *z;
+        }
+        words[1] |= 3 << 3;
+        let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let counts = 7 << 8 | 1 << 16;
+        // Increments: 1, 0, 2, 2, 0.
+        assert_eq!(packed_float::<4>(&data, 6, counts).unwrap(), [100, 101, 101, 103, 105, 105]);
+        assert!(packed_float::<4>(&data, 20, counts).is_err());
+        assert!(packed_float::<4>(&data, 6, 7 << 8 | 2 << 16).is_err());
+        assert!(packed_float::<4>(&data[..8], 6, counts).is_err());
     }
 
     #[test]
-    fn rdr2_kind9_moves_only_where_keys_are() {
-        // Two chunks (100 frames, 25 groups of four): offsets 0 and 2 (two
-        // code bits in chunk 0), starts 10 and 20; chunk 0 has keys in groups
-        // 10 and 11 (frames 40..48), chunk 1 none.
-        let (c1, c2) = (4u32, 8u32);
-        let mut v: u128 = 0;
-        v |= 2 << c1;
-        v |= 10 << (2 * c1);
-        v |= 20 << (2 * c1 + c2);
-        let mut at = 2 * (c1 + c2);
-        for g in 0..16 {
-            if g != 10 && g != 11 {
-                v |= 1 << (at + g);
-            }
-        }
-        at += 16;
-        v |= 0b11 << at; // the two codes
-        at += 2;
-        for g in 0..9 {
-            v |= 1 << (at + g);
-        }
-        let data = v.to_le_bytes();
-        let values = chunk_starts(&data, 0, 100, c1 | c2 << 8, 1.0, 0.0);
-        assert_eq!(values[0], 10.0);
-        assert_eq!(values[40], 10.0);
-        assert_eq!(values[44], 15.0);
-        assert_eq!(values[48], 20.0);
-        assert_eq!(values[63], 20.0);
-        assert_eq!(values[99], 20.0);
+    fn rdr2_packed_floats_across_chunks() {
+        // Two chunks (66 frames): chunk 0 is constant (16 unary 0-widths = 0xFFFF,
+        // offset stays 0, value stays 40), chunk 1 starts at 40 with 1 group of width 2
+        // (lane 0: +1 -> zigzag 2).
+        // c1 = 4, c2 = 8, groups = 1: header bits = 2*(4+8) = 24, chunk 0 widths = 16 bits,
+        // chunk 1 width = 3 bits (0b100) -> 43 bits -> 2 u32 words before the 4 lane words.
+        let mut header: u64 = 0;
+        header |= 40 << 8; // chunk 0 start
+        header |= 40 << 16; // chunk 1 start
+        header |= 0xFFFF << 24; // chunk 0: 16 groups of width 0
+        header |= 0b100 << 40; // chunk 1: 1 group of width 2
+        let mut words = vec![header as u32, (header >> 32) as u32];
+        words.extend([2u32, 0, 0, 0]); // lane 0 zigzag +1
+        let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let counts = 4 | 8 << 8 | 1 << 16;
+        let out = packed_float::<4>(&data, 66, counts).unwrap();
+        assert_eq!(out.len(), 66);
+        assert!(out[..65].iter().all(|&v| v == 40));
+        assert_eq!(out[65], 41);
     }
 
     #[test]
@@ -1311,11 +1228,11 @@ mod tests {
         let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let counts = 7 << 8 | 1 << 16;
         // Increments: 1, 0, 2, 2, 0, 0, 0, -3, -5.
-        assert_eq!(packed_float(&data, 10, counts).unwrap(), [100, 101, 101, 103, 105, 105, 105, 105, 102, 97]);
+        assert_eq!(packed_float::<8>(&data, 10, counts).unwrap(), [100, 101, 101, 103, 105, 105, 105, 105, 102, 97]);
         // Another number of frames or a wrong group count does not add up.
-        assert!(packed_float(&data, 30, counts).is_err());
-        assert!(packed_float(&data, 10, 7 << 8 | 2 << 16).is_err());
-        assert!(packed_float(&data[..8], 10, counts).is_err());
+        assert!(packed_float::<8>(&data, 30, counts).is_err());
+        assert!(packed_float::<8>(&data, 10, 7 << 8 | 2 << 16).is_err());
+        assert!(packed_float::<8>(&data[..8], 10, counts).is_err());
     }
 
     #[test]
