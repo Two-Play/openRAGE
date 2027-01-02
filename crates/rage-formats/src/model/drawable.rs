@@ -104,6 +104,18 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// How many bytes it takes in memory.
+    pub fn bytes(&self) -> usize {
+        fn of<T>(list: &Vec<T>) -> usize {
+            list.capacity() * std::mem::size_of::<T>()
+        }
+        let place = of(&self.positions) + of(&self.normals) + of(&self.indices);
+        let layout = of(&self.uvs) + of(&self.uvs1) + of(&self.uvs2) + of(&self.uvs3) + of(&self.panels);
+        let bones = of(&self.bone_indices) + of(&self.bone_weights) + of(&self.bone_tags) + of(&self.bone_hashes);
+        let layers = of(&self.layer_weights) + of(&self.layer_blend) + of(&self.glass) + of(&self.segments);
+        place + layout + bones + layers + of(&self.colors) + of(&self.shading) + of(&self.tints)
+    }
+
     /// The mesh with only these `triangles` (corners as in [`Self::indices`]) and the vertices they use.
     pub fn piece(&self, triangles: &[u32]) -> Mesh {
         let mut new = vec![u32::MAX; self.positions.len()];

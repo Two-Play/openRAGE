@@ -68,6 +68,11 @@ impl Source for Line {
         models.iter().filter(|m| !self.unreadable.contains(m)).map(|m| (*m, plain_preview())).collect()
     }
 
+    fn read(&self, models: &[u32]) -> Vec<(u32, LoadedModel)> {
+        let readable = models.iter().filter(|m| !self.unreadable.contains(m));
+        readable.map(|m| (*m, LoadedModel::from_drawables(vec![(format!("anew {m}"), Default::default())]))).collect()
+    }
+
     fn set_levels(&mut self, levels: Levels) {
         self.levels.lock().unwrap().push(levels);
     }
@@ -463,4 +468,27 @@ mod linked {
         let back = a.plan(&from(0.0), &|m| m == house, &|_| false);
         assert_eq!((back.wanted, back.draw.keys().collect::<Vec<_>>()), (vec![lod], vec![&house]));
     }
+}
+
+#[test]
+fn models_are_read_anew_in_the_order_asked_for() {
+    let mut line = Line::new(&[(1, 0.0), (2, 1.0), (3, 2.0)]);
+    let mut worker = Worker::new(HashMap::new());
+    let (_, next) = worker.plan(&mut line, &from(0.0));
+    worker.load(&line, &next);
+    line.unreadable.insert(2);
+    let shown = |m: u32| Arc::clone(&worker.models[&m].preview);
+    let read = worker.read_anew(&line, &[shown(3), plain_preview(), shown(2), shown(1)]);
+    let names: Vec<Option<String>> = read.into_iter().map(|m| m.map(|m| m.drawables[0].0.clone())).collect();
+    assert_eq!(names, [Some("anew 3".to_owned()), None, None, Some("anew 1".to_owned())]);
+}
+
+#[test]
+fn a_map_beyond_its_memory_stops_loading_at_the_nearest() {
+    let mut line = Line::new(&[(1, 0.0), (2, 1.0)]);
+    let mut worker = Worker::new(HashMap::from([(9, plain_preview())]));
+    worker.memory = Memory::with(Some(1), false);
+    let rounds = (0..40).take_while(|_| worker.plan(&mut line, &from(0.0)).1.more).count();
+    assert!(rounds < 40, "it comes to rest");
+    assert!(line.loads.lock().unwrap().is_empty());
 }

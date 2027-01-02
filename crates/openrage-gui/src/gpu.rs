@@ -1251,6 +1251,8 @@ fn init() -> Option<Gpu> {
         label: Some("openrage"),
         required_features: if blocks { wgpu::Features::TEXTURE_COMPRESSION_BC } else { wgpu::Features::empty() },
         required_limits: limits,
+        // Of the large blocks asked for otherwise, much stays taken by a few models after a flight over a map.
+        memory_hints: wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 8 << 20..32 << 20 },
         ..Default::default()
     }))
     .ok()?;
@@ -1578,7 +1580,7 @@ fn picture_view(gpu: &Gpu, picture: &Arc<Picture>) -> Option<wgpu::TextureView> 
     let as_it_is = picture.source().filter(|_| gpu.blocks).and_then(|t| upload_blocks(gpu, &t));
     let view = match as_it_is {
         Some(view) => view,
-        None => upload_texture(&gpu.device, &gpu.queue, w as u32, h as u32, picture.rgba()?),
+        None => upload_texture(&gpu.device, &gpu.queue, w as u32, h as u32, &picture.rgba()?),
     };
     let mut views = VIEWS.lock().unwrap_or_else(|e| e.into_inner());
     // Those of pictures that are gone hold their textures on the card: not for long.
@@ -1595,6 +1597,7 @@ fn upload_blocks(gpu: &Gpu, t: &rage_formats::texture::Texture) -> Option<wgpu::
     // Colours are passed through unchanged, so none is declared sRGB.
     let format = match t.format.0 {
         70..=72 => wgpu::TextureFormat::Bc1RgbaUnorm,
+        73..=75 => wgpu::TextureFormat::Bc2RgbaUnorm,
         76..=78 => wgpu::TextureFormat::Bc3RgbaUnorm,
         82 | 83 => wgpu::TextureFormat::Bc5RgUnorm,
         97..=99 => wgpu::TextureFormat::Bc7RgbaUnorm,
@@ -1935,7 +1938,7 @@ impl Assembly<'_> {
     /// shader reads per pixel along the second UV set, as the game does
     /// ([`rage_formats::drawable::masked_layer_weights`]).
     fn mask_layers(&self, drawable: usize, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
-        let has_mask = self.materials.terrain_mask(drawable, mesh.shader, [0.0; 2]).is_some();
+        let has_mask = self.materials.has_terrain_mask(drawable, mesh.shader);
         let tinted = self.materials.tinted(drawable, mesh.shader);
         if mesh.layer_blend.len() != vertices.len() || mesh.uvs1.len() != vertices.len() || !has_mask || tinted {
             return;
@@ -2489,6 +2492,21 @@ impl Shading {
 /// particles from `camera`, e.g. all actors of a cutscene.
 pub fn render_scene(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<slint::Image> {
     render_scene_pixels(items, around, camera, w, h).map(slint::Image::from_rgba8_premultiplied)
+}
+
+/// Whether what is on the graphics card takes the computer's memory: it has none of its own (graphics in the
+/// processor), or there is none.
+pub fn shares_memory() -> bool {
+    GPU.as_ref().is_none_or(|g| g.device_type != wgpu::DeviceType::DiscreteGpu)
+}
+
+/// How many bytes the shape of a model takes on the graphics card.
+pub fn shape_bytes(model: &openrage_app::models::LoadedModel) -> usize {
+    let mesh = |m: &rage_formats::drawable::Mesh| {
+        m.positions.len() * std::mem::size_of::<Vertex>() + m.indices.len() * std::mem::size_of::<u32>()
+    };
+    let drawable = |part: &openrage_app::models::Part| model.drawables.get(part.drawable);
+    model.parts.iter().filter_map(drawable).flat_map(|(_, d)| &d.meshes).map(mesh).sum()
 }
 
 /// Whether there is a graphics card to draw with.

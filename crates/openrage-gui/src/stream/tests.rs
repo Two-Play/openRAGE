@@ -295,3 +295,21 @@ fn dropping_the_stream_asks_the_worker_to_stop() {
     drop(s);
     assert!(w.0.lock().unwrap().stop);
 }
+
+#[test]
+fn an_export_does_not_wait_for_a_map_that_was_closed() {
+    let s = stream();
+    let reader = s.reader();
+    drop(s);
+    assert!(reader.read(vec![plain_preview()]).iter().all(Option::is_none));
+}
+
+#[test]
+fn an_export_does_not_wait_for_a_thread_that_has_ended() {
+    let s = stream();
+    let (send, read) = std::sync::mpsc::channel();
+    s.wish.0.lock().unwrap().exports.push((vec![plain_preview()], send));
+    drop(Ending(Arc::clone(&s.wish)));
+    assert!(read.recv().is_err(), "what was asked for before");
+    assert!(s.reader().read(vec![plain_preview()]).iter().all(Option::is_none), "and what is asked for after");
+}

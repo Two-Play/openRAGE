@@ -1956,7 +1956,8 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
         let (lo, hi) = st.bounds;
         let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
         let report = crate::model_ui::Report::also_in(w.clone(), SceneWindow::get_status, SceneWindow::set_status);
-        crate::save_scene_glb(name.clone(), shown, center, main.clone(), report);
+        let reader = st.stream.as_ref().map(Stream::reader);
+        crate::save_scene_glb(name.clone(), (shown, reader), center, main.clone(), report);
     });
 }
 
@@ -2389,6 +2390,23 @@ pub fn bench(pictures: u32) {
         draw(&win, &state, true);
     }
     log::info!("bench: {:.2} ms a picture", started.elapsed().as_secs_f32() * 1000.0 / pictures as f32);
+}
+
+/// Exports the newest map to `path`, and waits for it (debug).
+#[cfg(debug_assertions)]
+pub fn debug_export(ui: &AppWindow, path: std::path::PathBuf) {
+    let Some((win, state)) = OPEN.with(|o| o.borrow().last().map(|(_, w, s)| (w.clone_strong(), Rc::clone(s)))) else {
+        return;
+    };
+    let state = state.borrow();
+    let Some(st) = state.as_ref() else { return };
+    let reader = st.stream.as_ref().map(Stream::reader);
+    let report = crate::model_ui::Report::also_in(win.as_weak(), SceneWindow::get_status, SceneWindow::set_status);
+    let writer =
+        crate::model_ui::write_scene(ui, "map".into(), (st.surroundings.clone(), reader), [0.0; 3], path, report);
+    if writer.is_some_and(|w| w.join().is_err()) {
+        log::error!("The export failed");
+    }
 }
 
 /// Whether the newest scene has loaded (for debug snapshots).

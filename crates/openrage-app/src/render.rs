@@ -7,7 +7,7 @@
 use rage_formats::drawable::MaskDecal;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use rage_formats::math;
 use rage_formats::texture::Texture;
@@ -35,15 +35,17 @@ impl Default for View {
 pub struct Image {
     w: usize,
     h: usize,
-    /// Decoded on first use.
-    rgba: OnceLock<Option<Vec<u8>>>,
+    /// Decoded on first use; let go once it is on the graphics card.
+    rgba: Mutex<Option<Arc<Vec<u8>>>>,
     /// As the game has it; let go once it is on the graphics card.
     source: Mutex<Option<Arc<Texture>>>,
+    bytes: usize,
 }
 
 impl Image {
     fn decoded(w: usize, h: usize, rgba: Vec<u8>) -> Self {
-        Self { w, h, rgba: OnceLock::from(Some(rgba)), source: Mutex::new(None) }
+        let bytes = rgba.len();
+        Self { w, h, rgba: Mutex::new(Some(Arc::new(rgba))), source: Mutex::new(None), bytes }
     }
 
     /// Width and height.
@@ -51,10 +53,18 @@ impl Image {
         (self.w, self.h)
     }
 
+    /// How many bytes it takes on the graphics card, about.
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
     /// RGBA pixels.
-    pub fn rgba(&self) -> Option<&[u8]> {
-        let decode = || self.source().and_then(|t| t.to_rgba());
-        self.rgba.get_or_init(decode).as_deref()
+    pub fn rgba(&self) -> Option<Arc<Vec<u8>>> {
+        let mut rgba = self.rgba.lock().unwrap_or_else(|e| e.into_inner());
+        if rgba.is_none() {
+            *rgba = self.source().and_then(|t| t.to_rgba()).map(Arc::new);
+        }
+        rgba.clone()
     }
 
     /// The texture as the game has it, if it is kept.
@@ -65,6 +75,7 @@ impl Image {
     /// Lets go of it: it is elsewhere now.
     pub fn release(&self) {
         *self.source.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.rgba.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// The picture of a texture that several models share. `solid`: without the holes its alpha would
@@ -84,8 +95,9 @@ impl Image {
         let image = Arc::new(Image {
             w: texture.width.max(1) as usize,
             h: texture.height.max(1) as usize,
+            bytes: filled.as_ref().map_or(texture.data.len(), Vec::len),
             source: Mutex::new(filled.is_none().then(|| Arc::clone(texture))),
-            rgba: filled.map_or_else(OnceLock::new, |rgba| OnceLock::from(Some(rgba))),
+            rgba: Mutex::new(filled.map(Arc::new)),
         });
         if known.len().is_power_of_two() {
             known.retain(|_, (_, image)| image.strong_count() > 0);
@@ -319,12 +331,12 @@ impl Materials {
         self.per_shader.get(drawable).and_then(|s| s.get(shader as usize)).copied().unwrap_or_default()
     }
 
-    fn image(&self, drawable: usize, shader: u16) -> Option<(&Image, &[u8])> {
+    fn image(&self, drawable: usize, shader: u16) -> Option<(&Image, Arc<Vec<u8>>)> {
         let image = &*self.images[self.slot(drawable, shader).base?];
         Some((image, image.rgba()?))
     }
 
-    fn overlay_image(&self, drawable: usize, shader: u16) -> Option<(&Image, &[u8])> {
+    fn overlay_image(&self, drawable: usize, shader: u16) -> Option<(&Image, Arc<Vec<u8>>)> {
         let image = &*self.images[self.slot(drawable, shader).overlay?];
         Some((image, image.rgba()?))
     }
@@ -394,6 +406,16 @@ impl Materials {
         Some(std::array::from_fn(|k| {
             (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy
         }))
+    }
+
+    /// Whether the shader is terrain with a mask, let go of or not.
+    pub fn has_terrain_mask(&self, drawable: usize, shader: u16) -> bool {
+        self.slot(drawable, shader).mask.is_some()
+    }
+
+    /// The pictures of the model.
+    pub fn images(&self) -> &[Arc<Image>] {
+        &self.images
     }
 
     /// Lets go of what is on the graphics card now.
@@ -526,7 +548,7 @@ pub struct SceneItem<'a> {
 }
 
 /// A picture and its decoded pixels.
-type Sampler<'a> = (&'a Image, &'a [u8]);
+type Sampler<'a> = (&'a Image, Arc<Vec<u8>>);
 
 /// The image being drawn into.
 struct Target {
@@ -639,9 +661,9 @@ impl MeshShade<'_> {
     #[inline]
     fn base_color(&self, idx: [usize; 3], q: [f32; 3]) -> Option<[f32; 4]> {
         let mut base = [1.0f32; 4];
-        if let (Some(img), true) = (self.img, self.has_uv) {
+        if let (Some(img), true) = (&self.img, self.has_uv) {
             let (u, v) = lerp_uv(&self.mesh.uvs, idx, q);
-            let t = img.0.sample(img.1, u, v);
+            let t = img.0.sample(&img.1, u, v);
             let colour = [t[0] as f32 / 255.0, t[1] as f32 / 255.0, t[2] as f32 / 255.0];
             if let Some(mask) = self.dirt {
                 let of = |i: usize| self.mesh.colors.get(i).copied().unwrap_or(NO_COLOUR);
@@ -672,9 +694,9 @@ impl MeshShade<'_> {
     }
 
     #[inline]
-    fn blend_overlay(&self, img: Sampler, idx: [usize; 3], q: [f32; 3], base: &mut [f32; 4]) {
+    fn blend_overlay(&self, img: &Sampler, idx: [usize; 3], q: [f32; 3], base: &mut [f32; 4]) {
         let (u, v) = lerp_uv(&self.mesh.uvs1, idx, q);
-        let t = img.0.sample(img.1, u, v);
+        let t = img.0.sample(&img.1, u, v);
         let paint = self.paint(idx, q);
         let [a, b, c] = idx.map(|i| self.mesh.shading.get(i).map_or(255.0, |s| f32::from(s[3])));
         let alpha = t[3] as f32 / 255.0 * (q[0] * a + q[1] * b + q[2] * c) / 255.0;
@@ -702,7 +724,7 @@ impl MeshShade<'_> {
     #[inline]
     fn shade(&self, tri: &Tri, q: [f32; 3], forward: V3) -> Option<[u8; 3]> {
         let mut base = self.base_color(tri.idx, q)?;
-        if let Some(img) = self.overlay {
+        if let Some(img) = &self.overlay {
             self.blend_overlay(img, tri.idx, q, &mut base);
         }
         let n = self.normal_at(tri, q);
