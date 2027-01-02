@@ -157,6 +157,17 @@ fn sections(res: &Resource) -> Result<Vec<Section>, ResourceError> {
     Ok(effects.into_iter().chain(out).collect())
 }
 
+/// The curves of the `kind` (`emitter` or `particle`) called `name`, by their names in the text.
+pub fn curves(res: &Resource, kind: &str, name: &str) -> Result<Vec<(String, Keyframes)>, ResourceError> {
+    let sections = sections(res)?;
+    let section = sections.iter().find(|s| s.kind == kind && s.name.eq_ignore_ascii_case(name));
+    let curves = section.iter().flat_map(|s| &s.fields).filter_map(|(name, field)| match field {
+        Field::Curve(at) => Some(keyframes(res, *at).map(|k| (name.clone(), k))),
+        _ => None,
+    });
+    curves.collect()
+}
+
 const HEADER: &str = "\
 # A GTA IV effect list (.wpfl). Put it back with `openrage text FILE --import`.
 # A curve has a line per key: time (0 to 1) and four values. What is left out here stays as it is.
@@ -423,6 +434,16 @@ mod tests {
         let pages = Pages { count: 64, shift: 0 };
         assert_eq!(res.system.len(), pages.size());
         (res, flags(pages, Pages::default(), 0))
+    }
+
+    #[test]
+    fn a_rule_has_its_curves_by_name() {
+        let res = sample();
+        let list = parse(&res).unwrap();
+        let emitter = &list.emitters[0];
+        let curves = curves(&res, "emitter", &emitter.name.to_uppercase()).unwrap();
+        assert_eq!(curves.iter().find(|(n, _)| n == "life").map(|(_, k)| k), Some(&emitter.life));
+        assert!(super::curves(&res, "particle", "nothing").unwrap().is_empty());
     }
 
     #[test]

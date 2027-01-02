@@ -1,4 +1,4 @@
-use rage_formats::wpfl::{Domain, EffectEvent, EffectRule, Frames, Key};
+use rage_formats::particles::{EffectRule, Key};
 
 use super::*;
 
@@ -22,7 +22,13 @@ fn parts(emitter: EmitterRule, extra: Vec<(u32, Keyframes)>) -> Library {
     let list = EffectList {
         effects: vec![EffectRule {
             name: "Test_Fx".into(),
-            events: vec![EffectEvent { emitter: 0, particle: 0, playback_rate: [1.0; 2], zoom: [1.0; 2] }],
+            events: vec![EffectEvent {
+                emitter: 0,
+                particle: 0,
+                playback_rate: [1.0; 2],
+                zoom: [1.0; 2],
+                ..Default::default()
+            }],
         }],
         emitters: vec![emitter],
         particles: vec![ParticleRule { texture: Some("Smoke".into()), properties, ..Default::default() }],
@@ -181,7 +187,7 @@ fn particles_that_cannot_be_drawn_are_left_out() {
     flat.lists[0].particles[0].properties[2] = (prop::SIZE, curve([0.0; 4]));
     assert_eq!(count(&flat, &at(0.0, 0.0), 0.1), 0);
     let mut model = parts(burst(2.0), Vec::new());
-    model.lists[0].particles[0].kind = wpfl::ParticleKind::Model;
+    model.lists[0].particles[0].kind = ParticleKind::Model;
     assert_eq!(count(&model, &at(0.0, 0.0), 0.1), 0);
     let mut untextured = parts(burst(2.0), Vec::new());
     untextured.textures.clear();
@@ -203,7 +209,7 @@ fn the_particle_rule_decides_the_blend_and_the_opacity() {
 #[test]
 fn the_size_scale_of_the_emitter_scales_the_sprite() {
     let mut em = burst(1.0);
-    em.size_scale = curve([200.0, 0.0, 0.0, 0.0]);
+    em.size_scale = curve([200.0, 200.0, 0.0, 0.0]);
     let doubled = sprites_at(&parts(em.clone(), Vec::new()), &[at(0.0, 0.0)], 0.1);
     assert_eq!(doubled[0].size, [1.0, 1.0]);
     em.size_scale = curve([0.0; 4]);
@@ -234,18 +240,18 @@ fn particles_accelerate_and_slow_down() {
 #[test]
 fn a_sheet_without_animation_shows_one_frame() {
     let rate = pair(2.0, 2.0);
-    let one = Frames { start_max: 0, last: 0, columns: 2, rows: 2 };
+    let one = Frames { start_min: 0, start_max: 0, last: 0, columns: 2, rows: 2 };
     assert_eq!(frame_uv(&one, &rate, 5.0, 0.5, 0.9, 0.0), [0.0, 0.0, 0.5, 0.5]);
-    let none = Frames { start_max: 0, last: 0, columns: 0, rows: 0 };
+    let none = Frames { start_min: 0, start_max: 0, last: 0, columns: 0, rows: 0 };
     assert_eq!(frame_uv(&none, &rate, 0.0, 0.0, 0.0, 0.0), [0.0, 0.0, 1.0, 1.0]);
-    let random = Frames { start_max: 3, last: 0, columns: 2, rows: 2 };
+    let random = Frames { start_min: 0, start_max: 3, last: 0, columns: 2, rows: 2 };
     assert_eq!(frame_uv(&random, &rate, 0.0, 0.0, 0.99, 0.0), [0.5, 0.5, 1.0, 1.0], "starts on frame 3");
     assert_eq!(frame_uv(&random, &rate, 0.0, 0.0, 0.0, 0.0), [0.0, 0.0, 0.5, 0.5]);
 }
 
 #[test]
 fn an_animated_sheet_runs_to_its_last_frame() {
-    let sheet = Frames { start_max: 0, last: 3, columns: 2, rows: 2 };
+    let sheet = Frames { start_min: 0, start_max: 0, last: 3, columns: 2, rows: 2 };
     let uv = |age: f32, rate: Keyframes| frame_uv(&sheet, &rate, age, 0.0, 0.0, 0.0);
     assert_eq!(uv(1.0, pair(2.0, 2.0)), [0.0, 0.5, 0.5, 1.0], "frame 2 after a second at two frames a second");
     assert_eq!(uv(100.0, pair(2.0, 2.0)), [0.5, 0.5, 1.0, 1.0], "holds on the last frame");
@@ -267,4 +273,57 @@ fn effects_are_found_with_or_without_the_fx_prefix() {
     assert_eq!(lib.lists.len(), 2);
     assert!(lib.texture("SMOKE").is_some());
     assert!(lib.texture("fire").is_none());
+}
+
+#[test]
+fn a_rate_that_changes_spawns_as_many_as_it_says() {
+    // From none to twenty a second: ten in the first second, most of them late.
+    let mut em = steady(0.0, 1.0);
+    em.spawn_rate.0.push(Key { time: 1.0, value: [20.0, 20.0, 0.0, 0.0] });
+    let lib = parts(em, Vec::new());
+    let (early, late) = (count(&lib, &at(0.0, 0.0), 0.5), count(&lib, &at(0.0, 0.0), 0.999));
+    assert!((2..=4).contains(&early) && (9..=11).contains(&late), "{early} {late}");
+}
+
+#[test]
+fn an_event_starts_later_and_repeats_with_its_effect() {
+    let mut lib = parts(steady(10.0, 0.5), Vec::new());
+    let event = &mut lib.lists[0].effects[0].events[0];
+    (event.start, event.period) = (1.0, 4.0);
+    lib.lists[0].emitters[0].life = pair(0.2, 0.2);
+    let inst = at(0.0, 60.0);
+    let alive = |t: f32| count(&lib, &inst, t) > 0;
+    assert!(!alive(0.9) && alive(1.3) && !alive(2.0) && !alive(4.5) && alive(5.3));
+}
+
+#[test]
+fn shapes_hold_their_points() {
+    let size = [2.0, 4.0, 2.0, 0.0];
+    let length = |p: [f32; 3]| p.iter().map(|c| c * c).sum::<f32>().sqrt();
+    for k in 0..200 {
+        let r = [0, 1, 2].map(|c| random(5, k, c, 0));
+        let ball = length(shape_point(Shape::Sphere, size, [1.0; 4], r));
+        assert!((0.999..2.001).contains(&ball), "{ball}");
+        let [x, y, z] = shape_point(Shape::Cylinder, size, [0.0; 4], r);
+        assert!(length([x, 0.0, z]) < 2.001 && y.abs() <= 2.0);
+    }
+}
+
+#[test]
+fn what_has_no_texture_of_its_own_is_drawn_with_the_stand_in() {
+    let mut lib = parts(burst(2.0), Vec::new());
+    lib.lists[0].particles[0].kind = ParticleKind::Trail;
+    lib.stand_in = Some(Arc::new(Image::spot()));
+    let sprites = sprites_at(&lib, &[at(0.0, 0.0)], 0.1);
+    assert_eq!((sprites.len(), sprites[0].texture.width, sprites[0].uv), (2, 64, [0.0, 0.0, 1.0, 1.0]));
+}
+
+#[test]
+fn a_speed_can_be_a_part_of_the_way() {
+    let mut em = burst(1.0);
+    (em.speed, em.speed_of_way) = (pair(0.5, 0.5), true);
+    em.target = Some(Domain { position: curve([0.0, 0.0, 4.0, 0.0]), ..Default::default() });
+    let lib = parts(em, Vec::new());
+    let up = sprites_at(&lib, &[at(0.0, 0.0)], 0.5)[0].position[2];
+    assert!((up - 1.0).abs() < 1e-4, "{up}");
 }

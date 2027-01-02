@@ -150,17 +150,20 @@ fn a_file_row_describes_a_plain_file() {
 }
 
 #[test]
-fn a_particle_file_has_an_editor_of_its_own_in_red_dead_redemption_2_only() {
+fn a_particle_file_has_an_editor_of_its_own_in_every_game_that_reads_its_effects() {
     let offers = |game: &str, name: &str, kind| {
         set_game_label(game);
         let row = file_row(&item(name, kind));
-        assert!(!row.can_edit_text, "{game} {name}: it is no text");
-        (row.can_edit_particles, row.can_open)
+        (row.can_edit_particles, row.can_open, row.can_edit_text)
     };
-    assert_eq!(offers("RDR2", "core.ypt", ItemKind::Resource), (true, false));
-    assert_eq!(offers("RDR2", "core.ypt", ItemKind::File), (true, false));
-    assert_eq!(offers("RDR2", "a.ytd", ItemKind::Resource), (false, true));
-    assert_eq!(offers("GTA V", "core.ypt", ItemKind::Resource), (false, true));
+    assert_eq!(offers("RDR2", "core.ypt", ItemKind::Resource), (true, false, false));
+    assert_eq!(offers("RDR2", "core.ypt", ItemKind::File), (true, false, false));
+    assert_eq!(offers("RDR2", "a.ytd", ItemKind::Resource), (false, true, false));
+    // Here a double-click still shows the textures it holds.
+    assert_eq!(offers("GTA V", "core.ypt", ItemKind::Resource), (true, true, false));
+    assert!(!navigate::opens_effects(&item("core.ypt", ItemKind::Resource)));
+    assert_eq!(offers("GTA IV", "gta_core.wpfl", ItemKind::File), (true, false, true));
+    assert_eq!(offers("GTA V", "gta_core.wpfl", ItemKind::File), (false, false, false));
     set_game_label("GTA V");
 }
 

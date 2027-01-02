@@ -37,8 +37,8 @@ pub use text::{gxt, gxt2, ldb, ldb_write, whm};
 pub use texture::{alias, bc7, bcpack, dds, embed_rdr2, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};
 pub use video::{bink, media};
 pub use world::{
-    carrec, controls, hmap, msk, nod, paths, pt6, srl, wnv, wpfl, wpl, ynd, ynv, ypt, ypt_edit, ypt_model, ypt_script,
-    ypt_sim, yvr, ywr,
+    carrec, controls, hmap, msk, nod, particles, paths, pt6, srl, wnv, wpfl, wpl, ynd, ynv, ypt, ypt_edit, ypt_model,
+    ypt_script, yvr, ywr,
 };
 
 /// Encodes RGBA8 pixels as a PNG file.

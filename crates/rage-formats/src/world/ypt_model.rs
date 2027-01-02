@@ -1,4 +1,7 @@
-//! Read-only model of a Red Dead Redemption 2 particle dictionary (`.ypt`, resource version 81).
+//! Read-only model of a particle dictionary (`.ypt`) of Red Dead Redemption 2 (resource version 81) and GTA V
+//! (version 68, Enhanced 71). Both name their values alike; where they are differs (`Layout`).
+//!
+//! Red Dead Redemption 2:
 //!
 //! The dictionary holds three name-hash dictionaries (effects `0x28`, emitter rules `0x30`, particle rules `0x38`
 //! of the root). An effect is a list of events (array at `0x38`, u16 count at `0x40`); each event points at an
@@ -8,123 +11,27 @@
 //! at its creation domain (`0x30`) and target domain (`0x38`). A keyframe property is
 //! `[u32 name hash][..][u64 keys pointer at +8][u16 count at +0x10][u16 capacity]`; a key is 32 bytes:
 //! `[time, 1/delta, 0, 0][x, y, z, w]`.
+//!
+//! GTA V: rules, behaviours and domains have lists of pointers to their keyframe properties, each of `0x90` bytes
+//! with the same structure at `0x68`. An effect lasts `0x78` to `0x7C` seconds; an event runs from `0x10` to `0x14` of
+//! it (0 to 1). A particle rule blends as `0x104` says (1 adds light) and starts on a frame from `0x118` to `0x11C`;
+//! the behaviour that animates the texture has the last frame at `0xC4`. Found by looking at the files: all 729
+//! different ones of Legacy and Enhanced read this way, with 433,237 curves whose times rise from 0 to 1.
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
-const EFFECTS: u64 = 0x28;
-const EMITTERS: u64 = 0x30;
-const PARTICLES: u64 = 0x38;
-const EVENTS: u64 = 0x38;
-pub(super) const EVENT_EMITTER: u64 = 0x50;
-pub(super) const EVENT_PARTICLE: u64 = 0x58;
-const EMITTER_NAME: u64 = 0x20;
-const PARTICLE_NAME: u64 = 0x190;
-/// Size of the head of an emitter rule (its inline keyframe properties live inside).
-const EMITTER_SIZE: u64 = 0x260;
-/// Where an emitter rule points at its creation domain and its target domain.
-pub(super) const DOMAINS: [u64; 2] = [0x30, 0x38];
-/// Where a domain keeps position, rotation, outer size and inner size.
-const DOMAIN_FIELDS: [u64; 4] = [0x10, 0x40, 0x70, 0xa0];
-/// Behaviour lists of a particle rule: all, updaters, updaters, drawable.
-pub const BEHAVIOUR_LISTS: [u64; 4] = [0x198, 0x1a8, 0x1b8, 0x1d8];
-const BEHAVIOUR_CLASS: u64 = 0x18;
-/// The first keyframe property of a behaviour and the distance to the next one.
-const BEHAVIOUR_FIRST: u64 = 0x38;
-const PROPERTY_SIZE: u64 = 0x30;
-/// Most rules, events, behaviours, variables, keyframe lists, keys and name bytes one dictionary may lead to. Pointers can be
-/// shared, so a small damaged file could otherwise ask for gigabytes.
-const MAX_ITEMS: usize = 1_000_000;
+pub use super::particles::Key;
+use layout::*;
+pub use layout::{BEHAVIOUR_CLASSES, BEHAVIOUR_LISTS, BEHAVIOUR_PROPS, DOMAIN_PROPS, EMITTER_PROPS, GTA5_VERSIONS};
+pub(super) use layout::{DOMAINS, EVENT_EMITTER, EVENT_PARTICLE};
 
-const SHADER_VARS: u64 = 0x220;
-const SHADER_TECHNIQUE: u64 = 0x278;
-const SHADER_NAME: u64 = 0x298;
-
-/// Keyframe properties of the behaviours, by class (`ptxu_<class>:m_<prop>`), in the order they are laid out.
-pub const BEHAVIOUR_PROPS: &[(&str, &[&str])] = &[
-    ("Colour", &["rgbaMinKFP", "rgbaMaxKFP", "emissiveIntensityKFP"]),
-    ("Size", &["whdMinKFP", "whdMaxKFP", "tblrScalarKFP", "tblrVelScalarKFP"]),
-    ("Acceleration", &["xyzMinKFP", "xyzMaxKFP"]),
-    ("Velocity", &["radiusKFP"]),
-    ("Dampening", &["xyzMinKFP", "xyzMaxKFP"]),
-    (
-        "Rotation",
-        &[
-            "initialAngleMinKFP",
-            "initialAngleMaxKFP",
-            "angleMinKFP",
-            "angleMaxKFP",
-            "initialSpeedMinKFP",
-            "initialSpeedMaxKFP",
-            "speedMinKFP",
-            "speedMaxKFP",
-        ],
-    ),
-];
-
-/// Keyframe properties of an emitter rule (`ptxEmitterRule:m_<name>KFP`).
-pub const EMITTER_PROPS: &[&str] = &[
-    "spawnRateOverTime",
-    "spawnRateOverDist",
-    "particleLife",
-    "playbackRateScalar",
-    "speedScalar",
-    "sizeScalar",
-    "accnScalar",
-    "dampeningScalar",
-    "matrixWeightScalar",
-    "inheritVelocity",
-];
-
-/// Emission domains (`ptx<Creation|Target>Domain:m_<name>KFP`): the creation domain's, then the target's, each in
-/// the order of [`DOMAIN_FIELDS`].
-pub const DOMAIN_PROPS: &[&str] = &[
-    "ptxCreationDomain:m_positionKFP",
-    "ptxCreationDomain:m_rotationKFP",
-    "ptxCreationDomain:m_sizeOuterKFP",
-    "ptxCreationDomain:m_sizeInnerKFP",
-    "ptxTargetDomain:m_positionKFP",
-    "ptxTargetDomain:m_rotationKFP",
-    "ptxTargetDomain:m_sizeOuterKFP",
-    "ptxTargetDomain:m_sizeInnerKFP",
-];
-
-/// Behaviour classes seen in the game files (`ptxu_*` updaters, `ptxd_*` drawables).
-pub const BEHAVIOUR_CLASSES: &[&str] = &[
-    "ptxu_Age",
-    "ptxu_Velocity",
-    "ptxu_Size",
-    "ptxu_Colour",
-    "ptxu_Acceleration",
-    "ptxu_MatrixWeight",
-    "ptxu_Rotation",
-    "ptxu_Dampening",
-    "ptxu_AnimateTexture",
-    "ptxu_Wind",
-    "ptxu_Collision",
-    "ptxu_Noise",
-    "ptxu_ZCull",
-    "ptxu_Light",
-    "ptxu_Decal",
-    "ptxu_Attractor",
-    "ptxu_River",
-    "ptxu_FogVolume",
-    "ptxu_Liquid",
-    "ptxu_Pause",
-    "ptxd_Sprite",
-    "ptxd_Model",
-    "ptxd_Trail",
-];
-
-/// One key of a keyframe property.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Key {
-    /// Position on the 0..1 axis (life of the particle or of the effect).
-    pub time: f32,
-    pub value: [f32; 4],
-}
+mod layout;
+mod shown;
 
 /// A keyframe property as it sits in the file.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +54,8 @@ pub struct Behaviour {
     /// Class name when the hash is a known one.
     pub class: Option<&'static str>,
     pub keyframes: Vec<KeyframeList>,
+    /// The last frame of the texture, for the behaviour that animates it.
+    pub last_frame: Option<u32>,
 }
 
 /// A value of a particle rule's shader (colour factors, softness, textures, …).
@@ -175,6 +84,10 @@ pub struct EmitterRule {
     pub hash: u32,
     pub ptr: u64,
     pub keyframes: Vec<KeyframeList>,
+    /// Shapes of the creation and the target domain: 0 box, 1 sphere, 2 cylinder, 3 attractor.
+    pub shapes: [Option<u32>; 2],
+    /// All particles at once (the rate is then their number).
+    pub one_shot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -189,6 +102,10 @@ pub struct ParticleRule {
     /// Joaat of the shader (`PTFX_Custom`).
     pub shader: u32,
     pub variables: Vec<ShaderVar>,
+    /// Light adds up instead of covering what is behind.
+    pub additive: bool,
+    /// The first and the last frame of the texture a particle may start on.
+    pub frames: [u32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +115,8 @@ pub struct Event {
     pub emitter: Option<usize>,
     /// Index into [`ParticleModel::particles`].
     pub particle: Option<usize>,
+    /// From when to when of the effect it runs, 0 to 1.
+    pub runs: [f32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +124,8 @@ pub struct Effect {
     pub name: String,
     pub hash: u32,
     pub ptr: u64,
+    /// Seconds it lasts, at least and at most.
+    pub duration: [f32; 2],
     pub events: Vec<Event>,
 }
 
@@ -220,6 +141,7 @@ pub struct ParticleModel {
 /// The resource being read and how many more items it may give.
 struct Reader<'a> {
     res: &'a Resource,
+    layout: &'static Layout,
     left: Cell<usize>,
 }
 
@@ -230,7 +152,11 @@ impl std::ops::Deref for Reader<'_> {
     }
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(res: &'a Resource) -> Self {
+        Self { res, layout: layout(res.version), left: Cell::new(MAX_ITEMS) }
+    }
+
     fn charge(&self, items: usize) -> Result<(), ResourceError> {
         let left = self.left.get().checked_sub(items);
         self.left
@@ -339,9 +265,50 @@ fn property_at(res: &Reader, field: u64, name: &str, out: &mut Vec<KeyframeList>
     Ok(())
 }
 
+/// The name of the property with this hash, in something called `owner`.
+fn property_name(hash: u32, owner: &str) -> String {
+    static NAMES: LazyLock<HashMap<u32, String>> = LazyLock::new(|| {
+        let of_class = |(class, props): &(&str, &'static [&'static str])| {
+            let class = class.to_string();
+            props.iter().map(move |p| format!("ptxu_{class}:m_{p}"))
+        };
+        let behaviours = BEHAVIOUR_PROPS.iter().chain(GTA5_PROPS).flat_map(of_class);
+        let emitters = EMITTER_PROPS.iter().map(|p| format!("ptxEmitterRule:m_{p}KFP"));
+        let domains = DOMAIN_PROPS.iter().map(|p| (*p).to_owned());
+        behaviours.chain(emitters).chain(domains).map(|n| (joaat(&n), n)).collect()
+    });
+    NAMES.get(&hash).cloned().unwrap_or_else(|| format!("{owner}:{hash:08x}"))
+}
+
+/// The properties of the list at `at`, in something called `owner`.
+fn listed_properties(res: &Reader, at: u64, owner: &str) -> Result<Vec<KeyframeList>, ResourceError> {
+    let mut out = Vec::new();
+    for property in list_at(res, at)? {
+        let field = property + PROPERTY_FIELD;
+        out.extend(read_property(res, field, &property_name(res.u32(field)?, owner))?);
+    }
+    Ok(out)
+}
+
 fn behaviour(res: &Reader, ptr: u64) -> Result<Behaviour, ResourceError> {
-    let class_hash = res.u32(ptr + BEHAVIOUR_CLASS)?;
+    let class_hash = res.u32(ptr + res.layout.behaviour_class)?;
     let class = behaviour_class(class_hash);
+    let keyframes = match res.layout.properties {
+        // The age and the velocity of particles have none, and something else in place of the list.
+        Some(_) if matches!(class, None | Some("ptxu_Age" | "ptxu_Velocity" | "ptxd_Sprite" | "ptxd_Model")) => {
+            Vec::new()
+        }
+        Some([.., list]) => listed_properties(res, ptr + list, class.unwrap_or_default())?,
+        None => inline_properties(res, ptr, class)?,
+    };
+    let last_frame = match res.layout.last_frame {
+        Some(at) if class == Some("ptxu_AnimateTexture") => Some(res.u32(ptr + at)?),
+        _ => None,
+    };
+    Ok(Behaviour { ptr, class_hash, class, keyframes, last_frame })
+}
+
+fn inline_properties(res: &Reader, ptr: u64, class: Option<&str>) -> Result<Vec<KeyframeList>, ResourceError> {
     let mut keyframes = Vec::new();
     if let Some(class) = class {
         let props = BEHAVIOUR_PROPS.iter().find(|(n, _)| class.strip_prefix("ptxu_") == Some(n));
@@ -350,20 +317,20 @@ fn behaviour(res: &Reader, ptr: u64) -> Result<Behaviour, ResourceError> {
             property_at(res, field, &format!("{class}:m_{prop}"), &mut keyframes)?;
         }
     }
-    Ok(Behaviour { ptr, class_hash, class, keyframes })
+    Ok(keyframes)
 }
 
 fn behaviours(res: &Reader, rule: u64) -> Result<Vec<Behaviour>, ResourceError> {
-    list_at(res, rule + BEHAVIOUR_LISTS[0])?.into_iter().map(|p| behaviour(res, p)).collect()
+    list_at(res, rule + res.layout.behaviours)?.into_iter().map(|p| behaviour(res, p)).collect()
 }
 
 fn texture_name(res: &Reader, var: u64) -> Result<ShaderValue, ResourceError> {
-    Ok(ShaderValue::Texture(name(res, var, 0x28)?))
+    Ok(ShaderValue::Texture(name(res, var, res.layout.texture_name)?))
 }
 
 fn curve(res: &Reader, var: u64) -> Result<ShaderValue, ResourceError> {
-    let keys = res.u64(var + 0x20)?;
-    let count = res.u16(var + 0x28)?.min(256);
+    let keys = res.u64(var + res.layout.curve)?;
+    let count = res.u16(var + res.layout.curve + 8)?.min(256);
     res.charge(usize::from(count))?;
     Ok(ShaderValue::Curve(if keys == 0 { Vec::new() } else { read_keys(res, keys, count)? }))
 }
@@ -372,7 +339,7 @@ fn shader_var(res: &Reader, ptr: u64) -> Result<ShaderVar, ResourceError> {
     let name_hash = res.u32(ptr + 0x10)?;
     let kind = res.u32(ptr + 0x14)?;
     let value = match kind {
-        2..=5 => ShaderValue::Vector(vec4(res, ptr + 0x20)?),
+        2..=5 => ShaderValue::Vector(vec4(res, ptr + res.layout.vector)?),
         6 => texture_name(res, ptr)?,
         7 => curve(res, ptr)?,
         _ => ShaderValue::Other,
@@ -397,14 +364,16 @@ fn list_at(res: &Reader, at: u64) -> Result<Vec<u64>, ResourceError> {
 }
 
 fn shader_vars(res: &Reader, rule: u64) -> Result<Vec<ShaderVar>, ResourceError> {
-    list_at(res, rule + SHADER_VARS)?.into_iter().filter(|&p| p != 0).map(|p| shader_var(res, p)).collect()
+    list_at(res, rule + res.layout.variables)?.into_iter().filter(|&p| p != 0).map(|p| shader_var(res, p)).collect()
 }
 
 /// The keyframes of the creation and target domains of the emitter rule at `rule`.
 fn domain_keyframes(res: &Reader, rule: u64, out: &mut Vec<KeyframeList>) -> Result<(), ResourceError> {
-    for (at, names) in DOMAINS.into_iter().zip(DOMAIN_PROPS.chunks(DOMAIN_FIELDS.len())) {
+    for (at, names) in res.layout.domains.into_iter().zip(DOMAIN_PROPS.chunks(DOMAIN_FIELDS.len())) {
         let domain = res.u64(rule + at)?;
-        if domain != 0 {
+        if let (Some([_, list, _]), true) = (res.layout.properties, domain != 0) {
+            out.extend(listed_properties(res, domain + list, "ptxDomain")?);
+        } else if domain != 0 {
             for (field, name) in DOMAIN_FIELDS.into_iter().zip(names) {
                 property_at(res, domain + field, name, out)?;
             }
@@ -414,6 +383,11 @@ fn domain_keyframes(res: &Reader, rule: u64, out: &mut Vec<KeyframeList>) -> Res
 }
 
 fn emitter_keyframes(res: &Reader, rule: u64) -> Result<Vec<KeyframeList>, ResourceError> {
+    if let Some([list, ..]) = res.layout.properties {
+        let mut out = listed_properties(res, rule + list, "ptxEmitterRule")?;
+        domain_keyframes(res, rule, &mut out)?;
+        return Ok(out);
+    }
     let own: Vec<(u32, String)> =
         EMITTER_PROPS.iter().map(|p| format!("ptxEmitterRule:m_{p}KFP")).map(|n| (joaat(&n), n)).collect();
     let mut out = Vec::new();
@@ -423,29 +397,51 @@ fn emitter_keyframes(res: &Reader, rule: u64) -> Result<Vec<KeyframeList>, Resou
 }
 
 fn emitter_rule(res: &Reader, (hash, ptr): (u32, u64)) -> Result<EmitterRule, ResourceError> {
-    Ok(EmitterRule { name: name(res, ptr, EMITTER_NAME)?, hash, ptr, keyframes: emitter_keyframes(res, ptr)? })
+    let shape = |at: u64| -> Result<Option<u32>, ResourceError> {
+        let domain = res.u64(ptr + at)?;
+        if domain == 0 { Ok(None) } else { res.u32(domain + res.layout.domain_shape).map(Some) }
+    };
+    let [creation, target] = res.layout.domains;
+    let one_shot = res.layout.one_shot.map(|at| res.u8(ptr + at)).transpose()?;
+    Ok(EmitterRule {
+        name: name(res, ptr, EMITTER_NAME)?,
+        hash,
+        ptr,
+        keyframes: emitter_keyframes(res, ptr)?,
+        shapes: [shape(creation)?, shape(target)?],
+        one_shot: one_shot.is_some_and(|b| b & 1 != 0),
+    })
+}
+
+/// The hash of a name a rule has at `at`, or has a pointer to there.
+fn name_hash(res: &Reader, rule: u64, at: u64) -> Result<u32, ResourceError> {
+    if res.layout.named { name(res, rule, at).map(|n| joaat(&n)) } else { res.u32(rule + at) }
 }
 
 fn particle_rule(res: &Reader, (hash, ptr): (u32, u64)) -> Result<ParticleRule, ResourceError> {
+    let layout = res.layout;
     Ok(ParticleRule {
-        name: name(res, ptr, PARTICLE_NAME)?,
+        name: name(res, ptr, layout.particle_name)?,
         hash,
         ptr,
         behaviours: behaviours(res, ptr)?,
-        technique: res.u32(ptr + SHADER_TECHNIQUE)?,
-        shader: res.u32(ptr + SHADER_NAME)?,
+        technique: name_hash(res, ptr, layout.technique)?,
+        shader: name_hash(res, ptr, layout.shader)?,
         variables: shader_vars(res, ptr)?,
+        additive: res.u32(ptr + layout.blend)? == 1,
+        frames: [res.u32(ptr + layout.frames)?, res.u32(ptr + layout.frames + 4)?],
     })
 }
 
 /// Where each rule is in its list, by the pointer events hold.
-type RuleIndex = std::collections::HashMap<u64, usize>;
+type RuleIndex = HashMap<u64, usize>;
 
 fn event(res: &Reader, ptr: u64, emitters: &RuleIndex, particles: &RuleIndex) -> Result<Event, ResourceError> {
     Ok(Event {
         ptr,
-        emitter: emitters.get(&res.u64(ptr + EVENT_EMITTER)?).copied(),
-        particle: particles.get(&res.u64(ptr + EVENT_PARTICLE)?).copied(),
+        emitter: emitters.get(&res.u64(ptr + res.layout.event_emitter)?).copied(),
+        particle: particles.get(&res.u64(ptr + res.layout.event_particle)?).copied(),
+        runs: [f32_at(res, ptr + 0x10)?, f32_at(res, ptr + 0x14)?],
     })
 }
 
@@ -459,7 +455,8 @@ fn effect(
         .into_iter()
         .map(|p| event(res, p, emitters, particles))
         .collect::<Result<_, _>>()?;
-    Ok(Effect { name: name(res, ptr, EMITTER_NAME)?, hash, ptr, events })
+    let duration = [f32_at(res, ptr + 0x78)?, f32_at(res, ptr + 0x7C)?];
+    Ok(Effect { name: name(res, ptr, EMITTER_NAME)?, hash, ptr, duration, events })
 }
 
 /// The values of the dictionary whose pointer is at `at` in the root, each read by `read`.
@@ -473,7 +470,7 @@ fn entries<T>(
 
 /// The value lists of the one rule at `ptr` (a particle rule, else an emitter rule), without reading the rest.
 pub(crate) fn rule_keyframes(res: &Resource, particle: bool, ptr: u64) -> Result<Vec<KeyframeList>, ResourceError> {
-    let res = &Reader { res, left: Cell::new(MAX_ITEMS) };
+    let res = &Reader::new(res);
     if particle {
         Ok(behaviours(res, ptr)?.into_iter().flat_map(|b| b.keyframes).collect())
     } else {
@@ -481,15 +478,15 @@ pub(crate) fn rule_keyframes(res: &Resource, particle: bool, ptr: u64) -> Result
     }
 }
 
-/// Reads the model of a Red Dead Redemption 2 `.ypt`.
+/// Reads the model of a `.ypt` of Red Dead Redemption 2 or GTA V.
 pub fn parse(res: &Resource) -> Result<ParticleModel, ResourceError> {
-    let res = &Reader { res, left: Cell::new(MAX_ITEMS) };
+    let res = &Reader::new(res);
     let dictionary_name = name(res, Resource::ROOT, 0x10)?;
-    let emitters = entries(res, EMITTERS, |e| emitter_rule(res, e))?;
-    let particles = entries(res, PARTICLES, |p| particle_rule(res, p))?;
+    let emitters = entries(res, res.layout.dictionaries[1], |e| emitter_rule(res, e))?;
+    let particles = entries(res, res.layout.dictionaries[2], |p| particle_rule(res, p))?;
     let emitter_at: RuleIndex = emitters.iter().enumerate().map(|(i, r)| (r.ptr, i)).collect();
     let particle_at: RuleIndex = particles.iter().enumerate().map(|(i, r)| (r.ptr, i)).collect();
-    let effects = entries(res, EFFECTS, |e| effect(res, e, &emitter_at, &particle_at))?;
+    let effects = entries(res, res.layout.dictionaries[0], |e| effect(res, e, &emitter_at, &particle_at))?;
     Ok(ParticleModel { name: dictionary_name, effects, emitters, particles })
 }
 

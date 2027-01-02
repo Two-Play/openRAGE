@@ -220,9 +220,9 @@ fn package_of_row(i: i32) -> Option<PathBuf> {
 }
 
 fn open_particle_row(ui: &AppWindow, i: i32) -> bool {
-    let Some(vpath) = row_vpath_if(i, navigate::is_particle_file) else { return false };
+    let Some(vpath) = row_vpath_if(i, navigate::opens_effects) else { return false };
     select_row_if_other(ui, i);
-    open_editor(ui, vpath);
+    docs::open_effects(ui, vpath);
     true
 }
 
@@ -1032,7 +1032,9 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" => row_view_action(ui, row, action),
+        "open" | "open-other" | "play" | "view" | "edit" | "effects" | "system" | "extract" => {
+            row_view_action(ui, row, action)
+        }
         "defragment" => {
             if let Some(vpath) = row_vpath(row) {
                 defragment_ui::start(ui, vpath);
@@ -1113,7 +1115,7 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "open-other" => open_other_way(ui, row as i32),
         "play" => player::open_selected(ui),
         "view" => open_viewer(ui),
-        "edit" | "system" => row_edit_action(ui, row, action),
+        "edit" | "effects" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
         _ => {}
     }
@@ -1121,10 +1123,10 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
 
 fn row_edit_action(ui: &AppWindow, row: usize, action: &str) {
     if let Some(vpath) = row_vpath(row) {
-        if action == "edit" {
-            open_editor(ui, vpath);
-        } else {
-            open_with_system(ui, vpath);
+        match action {
+            "edit" => open_editor(ui, vpath),
+            "effects" => docs::open_effects(ui, vpath),
+            _ => open_with_system(ui, vpath),
         }
     }
 }

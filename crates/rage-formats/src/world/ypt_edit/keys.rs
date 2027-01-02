@@ -90,7 +90,7 @@ impl KeyEdit {
     }
 
     /// The keys of `list` after the edit: one group of values changes every key, several replace the list.
-    pub(super) fn keys_for(&self, list: &KeyframeList) -> Vec<Key> {
+    pub(crate) fn keys_for(&self, list: &KeyframeList) -> Vec<Key> {
         if self.keys.len() == 1 && !list.keys.is_empty() {
             return list
                 .keys
@@ -154,6 +154,22 @@ fn keep_steps(old: &[u8], count: usize, new: &mut [u8]) {
             new[at..at + 4].copy_from_slice(&old[at..at + 4]);
         }
     }
+}
+
+/// Writes the keys of a curve where they are, in a file whose curves cannot move (GTA V): as many as there were.
+pub fn write_in_place(res: &mut Resource, list: &KeyframeList, keys: &[Key]) -> Result<()> {
+    if keys.len() != list.keys.len() {
+        return err(format!("the curve has {} points; none can be added or removed", list.keys.len()));
+    }
+    let given: Vec<(f32, Vec<f32>)> = keys.iter().map(|k| (k.time, k.value.to_vec())).collect();
+    check_keys(&given, &list.name)?;
+    let mut data = key_bytes(keys);
+    let at = list.keys_ptr.checked_sub(BASE).and_then(|at| usize::try_from(at).ok());
+    let place = at.and_then(|at| res.system.get_mut(at..at.checked_add(data.len())?));
+    let Some(place) = place else { return err(format!("the points of '{}' are not in the file", list.name)) };
+    keep_steps(place, keys.len(), &mut data);
+    place.copy_from_slice(&data);
+    Ok(())
 }
 
 /// `prop` or `prop#N`.

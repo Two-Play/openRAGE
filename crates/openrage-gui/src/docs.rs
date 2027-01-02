@@ -156,6 +156,17 @@ pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> an
     Ok(editor::Document::text_form(vpath, kind, text, data))
 }
 
+/// Opens the effects of a particle file, their parts and values in a window of their own.
+pub(crate) fn open_effects(ui: &AppWindow, vpath: String) {
+    ui.set_status(told(format!("Opening {vpath} …")).into());
+    let opened =
+        read_file(ui, &vpath).map_err(|e| format!("{e:#}")).and_then(|d| particles_ui::open(ui, vpath.clone(), d));
+    match opened {
+        Ok(()) => ui.set_status(SharedString::new()),
+        Err(e) => show_error(ui, format!("Cannot open {vpath}: {e}")),
+    }
+}
+
 pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     if vpath.to_ascii_lowercase().ends_with(".ysc") {
         return open_script_view(ui, vpath);
@@ -173,14 +184,7 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     }
     ui.set_status(told(format!("Opening {vpath} …")).into());
     if vpath.to_ascii_lowercase().ends_with(".ypt") {
-        // Red Dead Redemption 2 particle file: effects, parts and values in a window of its own.
-        let opened =
-            read_file(ui, &vpath).map_err(|e| format!("{e:#}")).and_then(|d| particles_ui::open(ui, vpath.clone(), d));
-        match opened {
-            Ok(()) => ui.set_status(SharedString::new()),
-            Err(e) => show_error(ui, format!("Cannot open {vpath}: {e}")),
-        }
-        return;
+        return open_effects(ui, vpath);
     }
     if let Some(kind) = editor_form(&vpath) {
         match form_document(ui, kind, vpath.clone()) {
