@@ -51,4 +51,8 @@ The libraries OpenRAGE uses are logged from warnings on, whatever the level. The
 `OPENRAGE_LOG` (`OPENRAGE_LOG=debug`, with the names of the middle column) overrides the setting for one start.
 Started from a terminal, the explorer also writes the log to stderr.
 
+On the detailed level the log also says how much memory the models of a map take. The map keeps to a quarter of the
+computer's memory, leaves an eighth of it free, and shows things less far away when that is not enough. The environment
+variable `OPENRAGE_MAP_MEMORY` sets another limit in MiB for one start (`OPENRAGE_MAP_MEMORY=4096`).
+
 The command line tool `openrage` has no log file; it reports on the terminal.

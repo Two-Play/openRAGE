@@ -17,7 +17,7 @@ pub(super) fn debug_map(ui: &AppWindow, path: &str) -> bool {
             x.invoke_show_map();
         }
     }
-    let path = path.to_owned();
+    let (path, main) = (path.to_owned(), ui.as_weak());
     let waiting = std::rc::Rc::new(slint::Timer::default());
     let (started, timer) = (Instant::now(), std::rc::Rc::clone(&waiting));
     waiting.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
@@ -25,13 +25,15 @@ pub(super) fn debug_map(ui: &AppWindow, path: &str) -> bool {
             return;
         }
         timer.stop();
-        debug_map_snapshot(path.clone());
+        if let Some(ui) = main.upgrade() {
+            debug_map_snapshot(&ui, path.clone());
+        }
     });
     true
 }
 
 #[cfg(debug_assertions)]
-fn debug_map_snapshot(path: String) {
+fn debug_map_snapshot(ui: &AppWindow, path: String) {
     // `OPENRAGE_FLY_TO=x,y,z,yaw,pitch`, and `OPENRAGE_FLY_WAIT=<s>` for the details to load.
     let to: Vec<f32> = std::env::var("OPENRAGE_FLY_TO")
         .map(|t| t.split(',').filter_map(|v| v.parse().ok()).collect())
@@ -45,12 +47,18 @@ fn debug_map_snapshot(path: String) {
         slint::Timer::single_shot(Duration::from_secs(gap * n as u64), move || switch_row(&row));
     }
     debug_scene_look();
-    let mut wait = 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
+    let flown = debug_route(&to);
+    let mut wait = flown + 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
     let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
     if flies || !rows.is_empty() {
         wait += std::env::var("OPENRAGE_FLY_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(20) * 1000;
     }
+    let main = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(wait), move || {
+        // `OPENRAGE_MAP_GLB=<file>`: exports what is shown.
+        if let (Some(file), Some(ui)) = (std::env::var_os("OPENRAGE_MAP_GLB"), main.upgrade()) {
+            scene::debug_export(&ui, file.into());
+        }
         // `OPENRAGE_BENCH=<pictures>`: how long they take.
         if let Some(n) = std::env::var("OPENRAGE_BENCH").ok().and_then(|n| n.parse().ok()) {
             scene::bench(n);
@@ -60,6 +68,22 @@ fn debug_map_snapshot(path: String) {
         }
         save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
     });
+}
+
+/// `OPENRAGE_ROUTE=<x>,<y>,<steps>,<ms>`: from `OPENRAGE_FLY_TO` on, moves the camera by so many metres in so many
+/// steps, each that long apart, the second half of them back: for measuring what a flight over the map keeps in memory. How long it takes.
+#[cfg(debug_assertions)]
+fn debug_route(from: &[f32]) -> u64 {
+    let route: Vec<f32> = std::env::var("OPENRAGE_ROUTE")
+        .map(|r| r.split(',').filter_map(|v| v.parse().ok()).collect())
+        .unwrap_or_default();
+    let (&[dx, dy, steps, gap], &[x, y, z, yaw, pitch]) = (route.as_slice(), from) else { return 0 };
+    for step in 1..=steps as u64 {
+        let away = (step as f32).min(steps - step as f32);
+        let place = [x + dx * away, y + dy * away, z, yaw, pitch];
+        slint::Timer::single_shot(Duration::from_millis(step * gap as u64), move || scene::fly_to(place));
+    }
+    (steps * gap) as u64
 }
 
 /// `OPENRAGE_CLOSE=<seconds>`: closes the scene as a click on its X does, logs what stays on the

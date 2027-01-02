@@ -89,14 +89,29 @@ impl NearField for Field {
     }
 
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
-        let named: Vec<(String, Mat4)> = names.iter().map(|n| (n.clone(), IDENTITY)).collect();
-        load_placed(&self.game, &named, &self.near, &|_, _| {})
-            .map(|scene| scene.models.into_iter().map(|(name, model, _)| (name, model)).collect())
-            .unwrap_or_default()
+        names.chunks(AT_ONCE).flat_map(|some| self.load_lean(some)).collect()
     }
 
     fn set_levels(&mut self, levels: Levels) {
         self.levels = levels;
+    }
+}
+
+/// How wide and high the textures of the map's models are at most, and how many models are read at the same time:
+/// each brings the whole dictionaries of its textures until it is made lean.
+const SIDE: u32 = 1024;
+const AT_ONCE: usize = 24;
+
+impl Field {
+    /// The models of these names, keeping only the textures they show and sharing them.
+    fn load_lean(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
+        let named: Vec<(String, Mat4)> = names.iter().map(|n| (n.clone(), IDENTITY)).collect();
+        let Ok(scene) = load_placed(&self.game, &named, &self.near, &|_, _| {}) else { return Vec::new() };
+        let lean = |(name, mut model, _): (String, LoadedModel, _)| {
+            model.make_lean(SIDE);
+            (name, model)
+        };
+        scene.models.into_iter().map(lean).collect()
     }
 }
 

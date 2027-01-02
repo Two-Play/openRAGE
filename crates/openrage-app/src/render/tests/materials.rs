@@ -155,7 +155,7 @@ fn the_pictures_of_a_shader_are_its_four_textures() {
     let pictures = materials.pictures(0, 0);
     let sizes: Vec<_> = pictures.iter().map(|p| p.map(|p| p.size())).collect();
     assert_eq!(sizes, [Some((2, 2)), Some((1, 1)), Some((4, 2)), Some((1, 1))]);
-    assert_eq!(pictures[1].unwrap().rgba(), Some(&RED[..]));
+    assert_eq!(pictures[1].unwrap().rgba().unwrap()[..], RED);
     assert!(materials.pictures(0, 5).iter().all(Option::is_none));
     assert!(materials.pictures(3, 0).iter().all(Option::is_none));
 }
@@ -170,7 +170,7 @@ fn what_is_smooth_shines_in_gta_vi() {
     let materials = Materials::new(&model);
     let [colour, .., shine] = materials.pictures(0, 0);
     assert_eq!(colour.unwrap().rgba().map(|p| p[..4].to_vec()), Some(rough.to_vec()));
-    assert_eq!(shine.unwrap().rgba(), Some(&[5, 5, 5, 255, 250, 250, 250, 255][..]));
+    assert_eq!(shine.unwrap().rgba().unwrap()[..], [5, 5, 5, 255, 250, 250, 250, 255]);
     // Finer than is seen.
     let large = texture(key, 1024, 2, &[rough; 2048]);
     assert_eq!(super::super::shine_of(&large, false).map(|image| image.size()), Some((256, 1)));
@@ -225,7 +225,7 @@ fn the_alpha_of_a_solid_shader_makes_no_holes() {
 }
 
 #[test]
-fn shared_textures_are_one_image_that_lets_go_of_its_source() {
+fn shared_textures_are_one_image_that_lets_go_of_its_pixels() {
     let mut model = model(vec![quad()], vec![shader(7, &[(param::DIFFUSE_TEX, "tex")])], vec![]);
     let shared = Arc::new(four_colours());
     model.set_shared(vec![Arc::clone(&shared)]);
@@ -238,7 +238,10 @@ fn shared_textures_are_one_image_that_lets_go_of_its_source() {
     assert_eq!(&a.rgba().unwrap()[..4], &RED);
     first.release();
     assert!(a.source().is_none());
-    assert_eq!(&a.rgba().unwrap()[..4], &RED, "what was decoded stays");
+    assert!(a.rgba().is_none(), "nor is what was decoded kept");
+    assert_eq!(a.bytes(), shared.data.len(), "how large it is stays known");
+    drop((first, second));
+    // With the last of them gone, it is made anew.
     let image = draw(&model, &model.default_look(), &view());
     assert_eq!(pixel(&image, W, 8, 8), [LIT, 0, 0, 255]);
 }
@@ -282,7 +285,7 @@ fn terrain_in_four_layers_hands_its_layers_to_the_graphics_card() {
     let [base, layers, normal, specular] = materials.pictures(0, 0);
     assert!(base.is_some() && layers.is_some() && normal.is_none() && specular.is_none());
     // Its first layer, as the colour where the layers are not mixed: opaque.
-    assert_eq!(base.unwrap().rgba().unwrap(), [9, 9, 9, 255]);
+    assert_eq!(base.unwrap().rgba().unwrap()[..], [9, 9, 9, 255]);
     // Without the picture of its layers it is drawn as other ground.
     let model = super::support::model(vec![quad()], vec![shader(1, &samplers)], vec![texture("a", 1, 1, &[WHITE])]);
     assert!(!Materials::new(&model).terrain(0, 0));
@@ -297,7 +300,7 @@ fn near_terrain_of_gta6_hands_its_cell_from_afar_to_the_graphics_card() {
     let with = Materials::new(&model(vec![quad()], vec![shader(1, &samplers)], textures(&["a", &atlas, "cell"])));
     assert!(with.terrain(0, 0) && with.far(0, 0) && !with.tinted(0, 0));
     // The third picture, where other models have their normal map.
-    assert_eq!(with.pictures(0, 0)[2].and_then(|p| p.rgba()), Some(&RED[..]));
+    assert_eq!(with.pictures(0, 0)[2].and_then(|p| p.rgba()).unwrap()[..], RED);
     // A cell without the picture is drawn by its layers alone.
     let without = Materials::new(&model(vec![quad()], vec![shader(1, &samplers)], textures(&["a", &atlas])));
     assert!(without.terrain(0, 0) && !without.far(0, 0) && without.pictures(0, 0)[2].is_none());
@@ -316,7 +319,9 @@ fn rdr2_terrain_is_tinted_and_mixed_by_its_mask_alone() {
     // Its mask goes to the graphics card as the fourth picture, as GTA V's does.
     let [base, layers, normal, mask] = tinted.pictures(0, 0);
     assert!(base.is_some() && layers.is_some() && normal.is_none());
-    assert_eq!(mask.and_then(|m| m.rgba()), Some(&RED[..]));
+    assert_eq!(mask.and_then(|m| m.rgba()).unwrap()[..], RED);
+    tinted.release();
+    assert!(tinted.has_terrain_mask(0, 0), "a mask let go of is still there on the graphics card");
     // GTA V's has the same pictures, but is not tinted: its vertices mix it with the mask.
     let plain = Materials::new(&model(vec![quad()], vec![shader(1, &gta5)], textures()));
     assert!(plain.terrain(0, 0) && !plain.tinted(0, 0));

@@ -35,6 +35,7 @@ pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 slint = { workspace = true, features = ["backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 
 [build-dependencies]
 winresource = "0.1"

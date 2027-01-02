@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 use openrage_app::gta6_world::{Close, Loaded, Lod, Quality};
-use openrage_app::models::Look;
+use openrage_app::models::{LoadedModel, Look};
 use openrage_app::render;
 use openrage_app::world::Levels;
 use rage_formats::math::Mat4;
@@ -15,6 +15,8 @@ use crate::ModelPreview;
 
 mod around;
 pub use around::Around;
+mod memory;
+use memory::Memory;
 
 /// Models loaded before the picture is renewed.
 const AT_ONCE: usize = 96;
@@ -63,6 +65,12 @@ pub trait Source: Send {
     fn plan(&mut self, from: &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan;
     /// The models, ready to be drawn; those that cannot be read are left out.
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)>;
+    /// The models as the game has them, with their textures: for an export.
+    fn read(&self, _models: &[u32]) -> Vec<(u32, LoadedModel)> {
+        Vec::new()
+    }
+    /// Shows things only this much as far as usual (1: as far as usual), to save memory.
+    fn set_reach(&mut self, _reach: f32) {}
     /// Whether models near the camera can get better textures ([`Source::load_better`]).
     fn sharpens(&self) -> bool {
         false
@@ -87,8 +95,23 @@ struct Wish {
     levels: Option<Levels>,
     /// Whether to tint models by their level of detail, when that was changed.
     level_colours: Option<bool>,
+    /// Models to be read anew, and who gets them.
+    exports: Vec<(Vec<Arc<ModelPreview>>, ReadAnew)>,
     stop: bool,
 }
+
+/// Set as the thread's end nears, also by a panic: nobody waits for what is not read any more.
+struct Ending(Arc<(Mutex<Wish>, Condvar)>);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        let mut wish = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        (wish.stop, wish.exports) = (true, Vec::new());
+    }
+}
+
+/// Gets the models read anew for an export, in the order they were asked for; `None` for those that could not be read.
+type ReadAnew = std::sync::mpsc::Sender<Vec<Option<LoadedModel>>>;
 
 /// The thread that loads; ends when this is dropped.
 pub struct Stream {
@@ -110,7 +133,10 @@ impl Stream {
         let theirs = Arc::clone(&wish);
         let step = source.step();
         std::thread::spawn(move || {
-            let work = move || work(&mut source, far, &theirs, &show);
+            let work = move || {
+                let theirs = Ending(theirs);
+                work(&mut source, far, &theirs.0, &show);
+            };
             match LOADING.as_ref() {
                 Some(pool) => pool.install(work),
                 None => work(),
@@ -158,6 +184,37 @@ impl Stream {
     pub fn set_level_colours(&mut self, on: bool) {
         self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours = Some(on);
         self.look_again();
+    }
+}
+
+/// Asks a stream to read models anew, from any thread.
+pub struct Reader(Arc<(Mutex<Wish>, Condvar)>);
+
+impl Reader {
+    /// The models shown, read again with their textures, which are let go of once they are on the graphics card. Waits
+    /// for it; `None` for those that could not be read, and for all when the map was closed.
+    pub fn read(&self, models: Vec<Arc<ModelPreview>>) -> Vec<Option<LoadedModel>> {
+        let count = models.len();
+        let (send, read) = std::sync::mpsc::channel();
+        let (lock, changed) = &*self.0;
+        {
+            let mut now = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if now.stop {
+                // Kept here, the other end would be waited for without end.
+                drop(send);
+            } else {
+                now.exports.push((models, send));
+            }
+        }
+        changed.notify_one();
+        read.recv().unwrap_or_else(|_| (0..count).map(|_| None).collect())
+    }
+}
+
+impl Stream {
+    /// For exports, which run on another thread.
+    pub fn reader(&self) -> Reader {
+        Reader(Arc::clone(&self.wish))
     }
 }
 
@@ -259,20 +316,22 @@ pub struct Whole {
     close: HashMap<u32, Close>,
     /// Wanted models that are only seen from afar: their textures can be small.
     afar: HashSet<u32>,
+    reach: f32,
 }
 
 impl Whole {
     pub fn new(lod: Arc<Lod>) -> Self {
-        Self { lod, levels: Levels::Auto, close: HashMap::new(), afar: HashSet::new() }
+        Self { lod, levels: Levels::Auto, close: HashMap::new(), afar: HashSet::new(), reach: 1.0 }
     }
 }
 
 impl Source for Whole {
     fn plan(&mut self, (eye, range): &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan {
-        let near = self.lod.near(eye, *range);
+        let range = range * self.reach;
+        let near = self.lod.near(eye, range);
         self.close.retain(|file, _| near.contains(file));
         let more = read_close_files(&self.lod, &mut self.close, &near);
-        let cut = self.lod.cut_as(self.levels, eye, *range, (loaded, failed), self.close.values());
+        let cut = self.lod.cut_as(self.levels, eye, range, (loaded, failed), self.close.values());
         self.afar = cut.wanted[cut.near..].iter().copied().collect();
         Plan { draw: cut.draw, wanted: cut.wanted, more, levels: cut.levels, ..Plan::default() }
     }
@@ -284,6 +343,15 @@ impl Source for Whole {
         let mut loaded = ready(self.lod.load(&near, Quality::Near, &|_, _| {}));
         loaded.extend(ready(self.lod.load(&afar, Quality::Far, &|_, _| {})));
         loaded
+    }
+
+    fn read(&self, models: &[u32]) -> Vec<(u32, LoadedModel)> {
+        let loaded = self.lod.load(models, Quality::Near, &|_, _| {});
+        loaded.into_iter().map(|(m, _, model)| (m, model)).collect()
+    }
+
+    fn set_reach(&mut self, reach: f32) {
+        self.reach = reach;
     }
 
     fn sharpens(&self) -> bool {
@@ -311,6 +379,11 @@ struct Worker {
     turn: u64,
     /// Models are tinted by their level of detail.
     level_colours: bool,
+    memory: Memory,
+    /// Where the last round was seen from.
+    from: Option<From>,
+    /// The camera moved, and whether things can be shown farther there is not looked at yet.
+    arrived: bool,
 }
 
 /// What a round loads after the picture is shown.
@@ -326,7 +399,15 @@ impl Worker {
     fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
         // Only GTA VI keeps models from the start, and has no wet tracks.
         let models = far.into_iter().map(|(m, p)| (m, kept(p, true, false))).collect();
-        Self { models, failed: HashSet::new(), turn: 0, level_colours: false }
+        Self {
+            models,
+            failed: HashSet::new(),
+            turn: 0,
+            level_colours: false,
+            memory: Memory::with(None, false),
+            from: None,
+            arrived: false,
+        }
     }
 
     /// A round from the camera: what to draw now, and what to load next.
@@ -334,19 +415,22 @@ impl Worker {
         self.turn += 1;
         let (models, failed) = (&self.models, &self.failed);
         let plan = source.plan(from, &|m| models.contains_key(&m), &|m| failed.contains(&m));
-        for m in &plan.waiting {
-            if let Some(kept) = self.models.get_mut(m) {
-                kept.drawn = self.turn;
-            }
-        }
+        self.keep_waiting(&plan.waiting);
         let (mut drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
         if self.level_colours {
             colour_levels(&mut drawn, &plan.levels, |preview| {
                 self.models.iter().find(|(_, k)| Arc::ptr_eq(&k.preview, preview)).map(|(m, _)| *m)
             });
         }
-        let wanted: Vec<u32> = plan.wanted.into_iter().take(AT_ONCE).collect();
+        let mut wanted: Vec<u32> = plan.wanted.into_iter().take(AT_ONCE).collect();
         if !source.sharpens() {
+            better.clear();
+        }
+        if self.refit(source, from, wanted.is_empty() && !plan.more) {
+            return (drawn, Next { more: true, ..Next::default() });
+        }
+        if !self.memory.has_room(&self.models, self.turn) {
+            wanted.clear();
             better.clear();
         }
         better.truncate(if wanted.is_empty() { AT_ONCE } else { 8 });
@@ -354,10 +438,48 @@ impl Worker {
         (drawn, Next { wanted, better, more })
     }
 
+    /// Models that wait for others to be drawn with them count as drawn.
+    fn keep_waiting(&mut self, waiting: &[u32]) {
+        for m in waiting {
+            if let Some(kept) = self.models.get_mut(m) {
+                kept.drawn = self.turn;
+            }
+        }
+    }
+
+    /// Shows things less far, or farther again, as the memory allows; whether that changed. What is there by now has
+    /// to fit before farther things are asked for. `done`: nothing is left to load from here.
+    fn refit(&mut self, source: &mut dyn Source, from: &From, done: bool) -> bool {
+        self.arrived |= self.from.replace(*from) != Some(*from);
+        let settled = self.arrived && done;
+        let before = self.memory.reach;
+        if self.memory.fit_reach(&self.models, self.turn, settled) {
+            source.set_reach(self.memory.reach);
+            // Where farther was too much, it is not tried again before the camera moves.
+            self.arrived &= self.memory.reach > before;
+            return true;
+        }
+        self.arrived &= !settled;
+        false
+    }
+
     /// Forgets idle models, then loads the next ones.
     fn load(&mut self, source: &dyn Source, next: &Next) {
         drop_idle(&mut self.models, self.turn, source.kept());
+        self.memory.make_room(&mut self.models, self.turn);
         load_models(source, &mut self.models, &mut self.failed, (&next.wanted, &next.better), self.turn);
+    }
+}
+
+impl Worker {
+    /// The models shown, read again from the game.
+    fn read_anew(&self, source: &dyn Source, models: &[Arc<ModelPreview>]) -> Vec<Option<LoadedModel>> {
+        let numbers: HashMap<*const ModelPreview, u32> =
+            self.models.iter().map(|(m, k)| (Arc::as_ptr(&k.preview), *m)).collect();
+        let wanted: Vec<Option<u32>> = models.iter().map(|p| numbers.get(&Arc::as_ptr(p)).copied()).collect();
+        let read: Vec<u32> = wanted.iter().flatten().copied().collect();
+        let mut read: HashMap<u32, LoadedModel> = source.read(&read).into_iter().collect();
+        wanted.into_iter().map(|m| read.remove(&m?)).collect()
     }
 }
 
@@ -375,6 +497,7 @@ fn work(
     show: &dyn Fn(Drawn, bool) -> bool,
 ) {
     let mut worker = Worker::new(far);
+    worker.memory = Memory::new();
     let mut from = None;
     let mut more = false;
     loop {
@@ -386,6 +509,11 @@ fn work(
         }
         if let Some(on) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours.take() {
             worker.level_colours = on;
+        }
+        let exports = std::mem::take(&mut wish.0.lock().unwrap_or_else(|e| e.into_inner()).exports);
+        for (models, done) in exports {
+            // Who asked may be gone.
+            let _ = done.send(worker.read_anew(source, &models));
         }
         let Some(at) = from else { continue };
         let (drawn, next) = worker.plan(source, &at);
@@ -409,7 +537,7 @@ fn wait_for_wish(wish: &(Mutex<Wish>, Condvar), from: &mut Option<From>, more: b
             *from = Some(wanted);
             return true;
         }
-        if more {
+        if more || !now.exports.is_empty() {
             return true;
         }
         now = changed.wait(now).unwrap_or_else(|e| e.into_inner());
