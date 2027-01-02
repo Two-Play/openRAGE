@@ -947,6 +947,7 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
             format!("sprite {}{}", pr.texture.as_deref().unwrap_or("-"), if pr.additive { ", glows" } else { "" })
         }
         ParticleKind::Model => "model".to_owned(),
+        ParticleKind::Trail => "trail".to_owned(),
     };
     let life = em.life.at(0.0);
     outln!(

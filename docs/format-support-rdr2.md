@@ -332,4 +332,4 @@ SPIR-V from the Vulkan ones. Disassembling it is left to the usual tools (`D3DDi
 
 1. Streamed audio `.awc`.
 2. The cloth and the child meshes of `.yft`.
-3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.
+3. Particles `.ypt`: what `ypt_model` leaves out, textures and models (the window plays effects in 3D with soft spots).

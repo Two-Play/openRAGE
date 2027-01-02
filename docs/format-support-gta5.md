@@ -52,7 +52,7 @@ holds the same.
 | Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as XML, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
 | Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | ✅ | ✅ XML, points added and removed too | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
-| Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
+| Particles `.ypt` | ✅ effects played in 3D, lists, textures, models | textures; the values of curves (GUI Edit effects, or as text) | ✅ DDS and pictures, text | – | GUI, CLI (`particles`, `textures`, `text`) |
 | Expressions `.yed` | ✅ | numbers | ◐ XML: constants, springs, weights; steps and tracks stay | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
 | Frame filters `.yfd`, pose matchers `.ypdb` | ✅ | ✅ | ✅ XML, tracks and samples added and removed too | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
 | Character cloth `.yld` | ◐ bounds not shown | numbers | ◐ XML: vertices, weights, edges; nothing added or removed | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
@@ -190,6 +190,12 @@ changes; CodeWalker's files do not have it either.
 pages can only grow as far as the game's page sizes allow, so a much larger texture may not fit (the message says how
 much room there is).
 
+"Edit effects" in the context menu shows each effect with its parts and curves and plays it in 3D. The values and times
+of a curve's points can change; points cannot be added or removed, and effects cannot be copied. "Export to text…" and
+"Import text…" do the same for a whole file. The picture is an approximation: models, trails and textures that are
+neither in the file nor in `core.ypt` beside it are soft spots, and where the game decides how many particles there
+are, a few are shown.
+
 **Traffic nodes and navigation meshes.** A `.ynd` is written anew from its XML, so nodes and links can be added and
 removed. In a `.ynv` only values change: flags, positions, portals. Moving a corner into another part of the file's
 search grid is refused.
@@ -216,6 +222,6 @@ channels can be replaced, and others are refused.
 3. **Animations `.ycd`** with new clips and tracks.
 4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
-6. **Particles `.ypt`:** the effects themselves.
+6. **Particles `.ypt`:** new points of curves, and new effects.
 7. **Audio data:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
 8. `.yld`, `.yed`: small demand.

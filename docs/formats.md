@@ -111,7 +111,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
-| `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
+| `.ypt` | Particles | 3D | PNG, DDS, glTF, text | its parts | PNG, DDS, text | partial | Its textures and the values of its curves can be changed; curves keep their number of points, effects cannot be copied, and the models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | as XML | XML | partial | Values can be changed as XML; polygons cannot be added or removed, as other meshes number them. |
@@ -179,7 +179,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
-| `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
+| `.ypt` | Particles | 3D | PNG, DDS, glTF, text | its parts | PNG, DDS, text | partial | Its textures and the values of its curves can be changed; curves keep their number of points, effects cannot be copied, and the models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | as XML | XML | partial | Values can be changed as XML; polygons cannot be added or removed, as other meshes number them. |

@@ -28,3 +28,25 @@ fn probe_list(list: &str) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// `OPENRAGE_PARTICLES=<particle file>` (+ `OPENRAGE_PARTICLES_EFFECT=<name>`, `OPENRAGE_PARTICLES_TIME=<ms>`): the
+/// window of its effects, with that one playing since so long.
+pub(super) fn debug_particles(ui: &crate::AppWindow, path: &str) -> bool {
+    use slint::{ComponentHandle, Model};
+    let Ok(file) = std::env::var("OPENRAGE_PARTICLES") else { return false };
+    crate::docs::open_effects(ui, file);
+    let Some(win) = crate::particles_ui::newest() else {
+        log::error!("no particle window: {}", ui.get_status());
+        return false;
+    };
+    if let Ok(name) = std::env::var("OPENRAGE_PARTICLES_EFFECT") {
+        let at = win.get_effects().iter().position(|e| e.title == name.as_str());
+        win.invoke_pick_effect(at.unwrap_or(0) as i32);
+    }
+    let after = std::env::var("OPENRAGE_PARTICLES_TIME").ok().and_then(|s| s.parse().ok()).unwrap_or(1000);
+    let path = path.to_owned();
+    slint::Timer::single_shot(std::time::Duration::from_millis(after), move || {
+        super::save_snapshot_and_quit(Some(win.window().take_snapshot()), &path);
+    });
+    true
+}

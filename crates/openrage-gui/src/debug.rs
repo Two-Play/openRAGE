@@ -43,7 +43,7 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         let Some(ui) = weak.upgrade() else { return };
         debug_viewer(&ui);
         debug_set_state(&ui);
-        if debug_assets(&ui, &path) {
+        if debug_assets(&ui, &path) || previews::debug_particles(&ui, &path) {
             return;
         }
         debug_open_dialogs(&ui);

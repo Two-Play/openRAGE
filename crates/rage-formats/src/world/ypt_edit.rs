@@ -24,7 +24,7 @@ mod rules;
 #[cfg(test)]
 mod tests;
 
-pub use keys::KeyEdit;
+pub use keys::{KeyEdit, write_in_place};
 
 const BASE: u64 = 0x5000_0000;
 const PBASE: u64 = 0x6000_0000;

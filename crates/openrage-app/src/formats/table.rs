@@ -309,10 +309,10 @@ pub static TABLE: &[Row] = &[
     // Particles.
     row(GTA4, &["wpfl"], &PARTICLES).as_text(),
     row(GTA5, &["ypt"], &PARTICLES)
-        .model(&[Png, Dds, Gltf])
+        .model(&[Png, Dds, Gltf, Text])
         .edit(Edit::Parts)
-        .import(PICTURES)
-        .limit("Its textures can be changed; the effects and models are only shown."),
+        .import(&[Png, Dds, Text])
+        .limit("Its textures and the values of its curves can be changed; curves keep their number of points, effects cannot be copied, and the models are only shown."),
     row(RDR2, &["ypt"], &PARTICLES)
         .shown(Preview::Contents)
         .edit(Edit::Parts)

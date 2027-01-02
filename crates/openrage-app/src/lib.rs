@@ -30,6 +30,7 @@ pub mod net;
 pub mod obj;
 pub mod openformats;
 pub mod palette;
+pub mod particles;
 pub mod paths;
 pub mod pictures;
 pub mod plugins;
