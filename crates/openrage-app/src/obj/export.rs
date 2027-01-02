@@ -91,7 +91,7 @@ struct Object<'a> {
 /// Exports the model or collision at `vpath` as OBJ files called `name`.
 pub fn export(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &str) -> Result<Exported> {
     let ext = vpath.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    // (GTA VI's have no way back from an OBJ, so what they are made of is not needed.)
+    // (GTA VI's are read in parts already, one for each bound.)
     if ext == "#bn" {
         return collision_file(&models::load(game_dir, keys, vpath)?, &[], name);
     }

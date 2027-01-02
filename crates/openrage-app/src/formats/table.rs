@@ -333,8 +333,8 @@ pub static TABLE: &[Row] = &[
         .limit("An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes."),
     row(GTA6, &["#bn"], &COLLISION)
         .model(&[Gltf, Obj, Xml])
-        .import(&[Xml])
-        .limit("Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are."),
+        .import(&[Gltf, Obj, Xml])
+        .limit("The triangles of its bounds can be changed, added and removed; new ones take the unknown values of the nearest. The number of bounds and simple shapes stay as they are; the XML also writes flags and groups."),
     row(GTA4, &["tune"], &FRAGMENT_TUNING).text(),
     row(GTA5, &["ybd"], &COLLISIONS)
         .model(&[Xml, Gltf, Obj])

@@ -30,6 +30,10 @@ use super::{BVH_SIZE, Layer, SYS, bad, check_bvh_rdr2, node_bytes, put_bound_box
 use crate::math::{self, Mat4};
 use crate::ybn::child_transform;
 
+mod mesh;
+
+pub use mesh::{Replaced, Triangle, mesh_bounds, with_triangles};
+
 /// The root element of the XML.
 const TAG: &str = "GTA6Bounds";
 
@@ -154,7 +158,7 @@ fn groups_from_xml(item: XmlNode, polygons: usize) -> Result<Groups, String> {
 }
 
 /// A bound of the XML.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Item {
     /// What the XML says that is not written: it has to stay.
     fixed: String,
@@ -394,9 +398,14 @@ pub fn from_xml(text: &str, res: &Resource) -> Result<Option<Resource>, Resource
     if old == new {
         return Ok(None);
     }
+    write(res, &old, &new, composite.is_some()).map(Some)
+}
+
+/// The collision with the bounds `new` in place of `old`.
+fn write(res: &Resource, old: &[Item], new: &[Item], composite: bool) -> Result<Resource, ResourceError> {
     let mut out = Appender { system: res.system.clone() };
-    if composite.is_some() {
-        write_children(&mut out, res, &old, &new)?;
+    if composite {
+        write_children(&mut out, res, old, new)?;
     } else if let Some(mesh) = &new[0].mesh {
         if old[0].flags != new[0].flags {
             return Err(bad("a collision of a single bound has no flags"));
@@ -408,8 +417,8 @@ pub fn from_xml(text: &str, res: &Resource) -> Result<Option<Resource>, Resource
         finish_pages(&mut out.system)?;
     }
     let written = Resource { version: res.version, system: out.system, graphics: res.graphics.clone() };
-    check(&written, &new)?;
-    Ok(Some(written))
+    check(&written, new)?;
+    Ok(written)
 }
 
 /// Writes the bounds of the composite that changed.

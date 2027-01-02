@@ -478,7 +478,7 @@ pub(crate) fn cmd_replace_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     use openrage_app::obj::replace;
-    if openrage_app::gta6::geometry::is_model(vpath) {
+    if super::gta6::takes_a_model(vpath) {
         let node = rage_mods::resolve(game_dir, vpath, keys)?.0;
         return super::gta6::cmd_replace_vertices(game_dir, node, vpath, file, &o);
     }

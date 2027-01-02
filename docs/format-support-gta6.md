@@ -64,7 +64,7 @@ Replace and dropping files in the window, and for `put`.
 | Mask tiles (`#msk`) | the same | the values, 0 to 512, also of cells that had none | other sizes |
 | Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
-| Collisions (`#bn`) | "Export to XML", "Import XML…", `xml` and `import-xml` | polygons, materials, groups and flags of triangle meshes; faces can be added and removed | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
+| Collisions (`#bn`) | "Export to" and "Import" as OBJ, glTF or XML, `model -o x.obj`, `replace-model`, `xml` and `import-xml` | the triangles of its bounds and their materials, also more or fewer; as XML also groups and flags | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
 | Sounds (`.awc`) | the sounds window, `audio --replace` | single sounds, from WAV (65,559 of the 71,676 files) | streams, and files with a number for each sound that is not understood; see [Sounds](#sounds) |
 | Clip dictionaries (`#cd`), animation dictionaries (`#ad`) | "Export to XML", "Import XML…", `xml` and `import-xml` | the frames, length and duration of animations; start, end and speed of the layers of a clip | other tracks, clips or layers, names; see [Clips](#clips) |
 | All others (scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
@@ -80,7 +80,14 @@ is not fully known (see [Textures](#textures)). Thumbnails that were made before
 keep the old look.
 
 <a id="collisions"></a>
-**Collisions.** The XML is that of Red Dead Redemption 2 with the root `GTA6Bounds`.
+**Collisions.** An OBJ or glTF has an object for the triangles of every bound
+(`bound_0`, `bound_1`, …); an object keeps its name, as that says which bound its triangles
+go into. A triangle that is still there keeps everything it had. A new or moved one gets
+the group of the nearest triangle of its bound, and the other values of its material from
+the nearest of that material. Bounds that are not in the file stay. Capsules and cylinders
+are objects of their own (`bound_0_shapes`), only there to look at: they are not read back.
+
+The XML is that of Red Dead Redemption 2 with the root `GTA6Bounds`.
 Flags are numbers in it, as what they mean was measured in the other game only.
 Each polygon belongs to a group whose name is a 64-bit hash; what the groups are for is
 not known, so a new face needs one of those there are, given in `PolygonGroups` in the
@@ -204,7 +211,7 @@ game.**
 | Export | Why there is no way back |
 | --- | --- |
 | Models as glTF (`.glb`) | made for other programs: materials and textures are resolved, and the vertices are not in the file's order. Use OBJ |
-| Collisions in a glTF or OBJ, navigation meshes (in a glTF or picture of the map) | the way back of a collision is its XML; most fields of `#nv` are not read |
+| Navigation meshes (in a glTF or picture of the map) | most fields of `#nv` are not read |
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
