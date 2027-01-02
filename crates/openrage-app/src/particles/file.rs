@@ -184,20 +184,19 @@ impl ParticleFile {
             Contents::Gta4 { res, flags, list } => {
                 let file = wpfl::text::from_text(res, *flags, &gta4_text(side, &rule, curve))?;
                 file.map(|file| read_gta4(&file).map(|read| (*res, *flags, *list) = read)).transpose()?;
+                Ok(())
             }
             Contents::Gta5 { res, model, .. } => {
-                set_points(res, model, &set_line(side, &rule, curve), ypt_model::parse)?;
+                set_points(res, model, &set_line(side, &rule, curve), ypt_model::parse)
             }
             Contents::Rdr2 { ypt, model, .. } => {
                 let line = set_line(side, &rule, curve);
                 ypt_script::run_line(ypt, &line).context(line)?;
                 *model = ypt_model::parse(&ypt.to_resource())?;
+                Ok(())
             }
-            Contents::Gta6 { res, model, .. } => {
-                set_points(res, model, &set_line(side, &rule, curve), pt6::model)?;
-            }
+            Contents::Gta6 { res, model, .. } => set_points(res, model, &set_line(side, &rule, curve), pt6::model),
         }
-        Ok(())
     }
 
     /// Whether effects can be copied under a new name.

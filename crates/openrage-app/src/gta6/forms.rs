@@ -95,14 +95,14 @@ impl Form {
 
     /// A resource as text.
     fn resource_text(self, res: &Resource) -> Result<String> {
-        Ok(match self {
-            Self::Filters => filter6::parse(res)?.to_text(),
-            Self::JointLimits => limits6::parse(res)?.to_text(),
-            Self::Collision => collision::to_xml(res)?,
-            Self::Motions(kind) => ycd_write::gta6::to_xml(res, kind)?,
-            Self::Particles => ypt_script::export_values(&pt6::model(res)?),
+        match self {
+            Self::Filters => Ok(filter6::parse(res)?.to_text()),
+            Self::JointLimits => Ok(limits6::parse(res)?.to_text()),
+            Self::Collision => collision::to_xml(res).map_err(Into::into),
+            Self::Motions(kind) => ycd_write::gta6::to_xml(res, kind).map_err(Into::into),
+            Self::Particles => Ok(ypt_script::export_values(&pt6::model(res)?)),
             Self::HeightTile | Self::MaskTile | Self::List => bail!("files of this kind are no resources"),
-        })
+        }
     }
 
     /// The file an edited text stands for; `None` if the text changes nothing.
