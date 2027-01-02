@@ -163,7 +163,7 @@ fn a_particle_file_has_an_editor_of_its_own_in_every_game_that_reads_its_effects
     assert_eq!(offers("GTA V", "core.ypt", ItemKind::Resource), (true, true, false));
     assert!(!navigate::opens_effects(&item("core.ypt", ItemKind::Resource)));
     assert_eq!(offers("GTA IV", "gta_core.wpfl", ItemKind::File), (true, false, true));
-    assert_eq!(offers("GTA VI", "core.#pt", ItemKind::Resource), (true, false, false));
+    assert_eq!(offers("GTA VI", "core.#pt", ItemKind::Resource), (true, false, true));
     assert_eq!(offers("GTA V", "gta_core.wpfl", ItemKind::File), (false, false, false));
     set_game_label("GTA V");
 }
