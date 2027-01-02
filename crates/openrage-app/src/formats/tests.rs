@@ -141,9 +141,13 @@ fn models_are_exported_and_replaced_where_the_converters_say() {
     agree(
         "OBJ import",
         |_, r| r.imports.contains(&Format::Obj),
-        |game, name| gta6_model(game, name) || obj::replace::can_replace(name),
+        |game, name| gta6_model(game, name) || gta6::collision::is_collision(name) || obj::replace::can_replace(name),
     );
-    agree("glTF import", |_, r| r.imports.contains(&Format::Gltf), |_, name| obj::replace::can_replace(name));
+    agree(
+        "glTF import",
+        |_, r| r.imports.contains(&Format::Gltf),
+        |_, name| gta6::collision::is_collision(name) || obj::replace::can_replace(name),
+    );
     // (Red Dead Redemption 2's particles are listed, not drawn.)
     let listed = |game, name: &str| game == Game::Rdr2 && textures_only(name);
     agree("3D view", |_, r| r.preview == Preview::Model, |game, name| models::is_model(name) && !listed(game, name));
@@ -209,7 +213,7 @@ fn every_import_is_taken_back() {
                     let read = extension(&name) != "tag" && !(game == Game::Rdr2 && extension(&name) == "ypt");
                     crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && read
                 }
-                Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
+                Format::Gltf | Format::Obj => gta6::collision::is_collision(&name) || obj::replace::can_replace(&name),
                 Format::Xml => {
                     (game == Game::Rdr2 && obj::replace::can_replace(&name))
                         || (is_gta5(game) && extension(&name) == "ybn")
@@ -380,9 +384,7 @@ fn the_reason_fits_the_file() {
     assert_eq!((kinds("a.sps")[0], kinds("a.bik")[0]), (kinds("a.sps")[1], kinds("a.bik")[1]));
     let shapes = "New shapes cannot be written into the collision dictionaries of this game";
     assert_eq!([Gltf, Obj].map(|f| why(gta5, "a.ybd", &[Xml], f)), [Some((true, shapes)); 2]);
-    let back = "Collisions of this game are changed as XML, which keeps their bounds, materials and flags; the other formats \
-                have only the triangles";
-    assert_eq!([Gltf, Obj].map(|f| why(Game::Gta6, "a.#bn", &[Xml], f)), [Some((true, back)); 2]);
+    assert_eq!([Gltf, Obj].map(|f| why(Game::Gta6, "a.#bn", &[Gltf, Obj, Xml], f)), [None; 2]);
     let plain = "The file is text already: edit it, or extract it as it is";
     assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
     assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");

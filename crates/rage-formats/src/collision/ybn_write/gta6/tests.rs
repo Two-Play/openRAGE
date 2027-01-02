@@ -9,7 +9,7 @@ fn material(hash: u16) -> BoundMaterial {
 }
 
 /// A strip of `n` quads along x at the height `z`, the second half of another material, and a capsule.
-fn strip(n: u32, z: f32) -> (Layer, Groups) {
+pub(super) fn strip(n: u32, z: f32) -> (Layer, Groups) {
     let positions = (0..=n).flat_map(|i| [[i as f32, 0.0, z], [i as f32, 1.0, z]]).collect();
     let indices: Vec<u32> = (0..n).flat_map(|i| [0, 2, 3, 0, 3, 1].map(|k| i * 2 + k)).collect();
     let count = indices.len() / 3;
@@ -32,7 +32,7 @@ fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
 
 /// A collision laid out like GTA VI's: a composite with these meshes, or the first of them alone; with a hierarchy
 /// over the children if `tree`.
-fn collision(meshes: &[(Layer, Groups)], composite: bool, tree: bool) -> Resource {
+pub(super) fn collision(meshes: &[(Layer, Groups)], composite: bool, tree: bool) -> Resource {
     let mut system = vec![0; 0x300];
     // Where the page counts are, and those.
     put(&mut system, 8, &(SYS + 0x2E0).to_le_bytes());
@@ -80,7 +80,7 @@ fn collision(meshes: &[(Layer, Groups)], composite: bool, tree: bool) -> Resourc
     Resource { version: 0, system: out.system, graphics: Vec::new() }
 }
 
-fn two(tree: bool) -> Resource {
+pub(super) fn two(tree: bool) -> Resource {
     collision(&[strip(6, 0.0), strip(3, 10.0)], true, tree)
 }
 

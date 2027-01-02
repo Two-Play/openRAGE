@@ -534,6 +534,8 @@ pub(crate) enum Command {
     ///
     /// GTA VI (.#dr, .#ft, .#dd): moves the vertices and texture coordinates to those of an OBJ that
     /// `openrage model PATH -o x.obj` wrote; their number and the triangles must be the same.
+    /// GTA VI collision (.#bn): replaces the triangles of the bounds the file's objects are named
+    /// after (`bound_0`, as the export names them); the others stay.
     ///
     /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up

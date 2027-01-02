@@ -352,7 +352,7 @@ pub fn decode_png(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 }
 
 /// A material's name without the number tools add to tell two of a name apart (`wood.001`).
-fn without_copy_number(name: &str) -> &str {
+pub(crate) fn without_copy_number(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((base, n)) if n.len() == 3 && n.bytes().all(|c| c.is_ascii_digit()) => base,
         _ => name,
@@ -361,7 +361,7 @@ fn without_copy_number(name: &str) -> &str {
 
 /// The number behind the last `#` of a material's name, and what stands before it:
 /// [`rage_formats::drawable::Shader::material_name`]'s shader, or a collision's material type.
-fn numbered_material(name: &str) -> Option<(&str, u16)> {
+pub(crate) fn numbered_material(name: &str) -> Option<(&str, u16)> {
     let (base, n) = without_copy_number(name.trim()).rsplit_once('#')?;
     Some((base, n.parse().ok()?))
 }

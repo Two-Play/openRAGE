@@ -1147,14 +1147,14 @@ pub(crate) fn load_rdr2_weapon(game_dir: &Path, vpath: &str, weapon: u32) -> Res
 
 fn gta6_collision(rpf: &rage_rpf::Rpf9, i: usize) -> Result<LoadedModel> {
     let (system, _) = crate::rpf9::resource(rpf, i)?;
-    let (collision, stats) = rage_formats::bn6::parse(&system)?;
+    let (bounds, stats) = rage_formats::bn6::parse_parts(&system)?;
     for material in stats.materials {
         let label = format!("Material {material:04x}");
         let color = material_color(&label, material as u8);
         let id = rage_formats::ybn::MATERIAL_BASE + u32::from(material);
         rage_formats::shaders::register(id, label, color);
     }
-    Ok(LoadedModel::from_drawables(vec![("collision".to_owned(), collision)]))
+    Ok(LoadedModel::from_drawables(bounds))
 }
 
 fn gta6_nav_mesh(rpf: &rage_rpf::Rpf9, i: usize) -> Result<LoadedModel> {

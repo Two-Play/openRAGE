@@ -110,7 +110,10 @@ impl Form {
 }
 
 /// The file with what `edit` makes of its resource; `None` if that is nothing new.
-fn with_resource(original: &[u8], edit: impl FnOnce(&Resource) -> Result<Option<Resource>>) -> Result<Option<Vec<u8>>> {
+pub(crate) fn with_resource(
+    original: &[u8],
+    edit: impl FnOnce(&Resource) -> Result<Option<Resource>>,
+) -> Result<Option<Vec<u8>>> {
     let (old, trailer) = resource(original)?;
     let Some(new) = edit(&old)? else { return Ok(None) };
     let trailer = trailer.with_system_len(new.system.len()).context("the file got too large")?;

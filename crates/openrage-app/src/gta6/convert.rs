@@ -1,6 +1,7 @@
 //! Files that come back in the form they were exported in.
 //!
 //! OpenRAGE exports metadata as XML, textures as pictures, models as OBJ,
+//! collisions as OBJ and glTF,
 //! Scaleform movies as Flash files and some other kinds as text ([`Form`]).
 //! Put in the place of a file of GTA VI, such a file is turned into that
 //! file's own format, with the file as it is now as the template. What becomes
@@ -14,7 +15,7 @@ use rage_rpf::Rpf9;
 use rage_rpf::vfs::Node;
 
 use super::forms::Form;
-use super::{dictionary, geometry, install};
+use super::{collision, dictionary, geometry, install};
 use crate::textures::ImportOptions;
 
 /// Pictures a texture can be read from.
@@ -46,6 +47,7 @@ fn converted(rpf: &Rpf9, index: usize, vpath: &str, (file, extension): (&Path, &
     let own = || super::rpf9::file(rpf, index);
     let text = || std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()));
     Ok(match extension {
+        "obj" | "glb" | "gltf" if collision::is_collision(&lower) => Some(collision::with_model(&own()?, file)?.file),
         "obj" if geometry::is_model(&lower) => Some(geometry::with_obj(&own()?, &text()?)?.0),
         extension if let Some(form) = Form::of(&lower).filter(|f| f.can_import() && f.extension() == extension) => {
             let own = own()?;

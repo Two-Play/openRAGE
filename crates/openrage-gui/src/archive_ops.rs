@@ -508,6 +508,7 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
 pub(crate) fn import_export(ui: &AppWindow, vpath: String, name: String, format: Format) {
     let extensions: &[&str] = match format {
         Format::Obj => &["obj"],
+        Format::Gltf => &["glb", "gltf"],
         Format::Xml => &["xml"],
         Format::Swf => &["swf"],
         Format::OpenFormats => &["oac"],

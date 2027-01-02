@@ -45,12 +45,21 @@ pub struct Stats {
 struct Reader<'a> {
     sys: &'a [u8],
     builder: Builder,
+    /// Takes the capsules and cylinders, if they are wanted apart from the triangles.
+    rounds: Option<Builder>,
     stats: Stats,
     /// Read so far: bounds can name the same geometry.
     polygons: usize,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(sys: &'a [u8]) -> Result<Self, BnError> {
+        if sys.u64_at(0) != Some(0) || !matches!(sys.get(16), Some(5 | 6)) {
+            return Err(BnError("no collision"));
+        }
+        Ok(Self { sys, builder: Builder::default(), rounds: None, stats: Stats::default(), polygons: 0 })
+    }
+
     /// The target of a pointer, with `len` bytes there.
     fn pointer(&self, at: usize, len: usize) -> Result<usize, BnError> {
         let p = self.sys.u64_at(at).ok_or(BnError("a bound is cut off"))?;
@@ -219,7 +228,7 @@ impl Reader<'_> {
         let (Some(a), Some(b), true) = (ends.0, ends.1, radius.is_finite()) else {
             return Err(BnError("a capsule names no vertex"));
         };
-        self.builder.round(material, m, a, b, radius, p[3] == 2);
+        self.rounds.as_mut().unwrap_or(&mut self.builder).round(material, m, a, b, radius, p[3] == 2);
         self.stats.primitives += 1;
         Ok(())
     }
@@ -235,6 +244,19 @@ impl Reader<'_> {
             known.len() - 1
         });
         i as u8
+    }
+}
+
+impl Reader<'_> {
+    /// Moves what was built of bound `i` to `out`, as the parts that are not empty.
+    fn take_parts(&mut self, i: usize, out: &mut Vec<(String, Drawable)>) {
+        let triangles = std::mem::take(&mut self.builder);
+        let rounds = self.rounds.replace(Builder::default()).unwrap_or_default();
+        for (name, built) in [(part_name(i), triangles), (part_name(i) + SHAPES, rounds)] {
+            if !built.meshes.is_empty() {
+                out.push((name, drawable(built, &self.stats)));
+            }
+        }
     }
 }
 
@@ -258,28 +280,61 @@ impl PolygonMaterials {
 /// Reads a collision file and turns it into a drawable: one mesh per material
 /// type, shader name hash [`MATERIAL_BASE`] + the type.
 pub fn parse(system: &[u8]) -> Result<(Drawable, Stats), BnError> {
-    if system.u64_at(0) != Some(0) || !matches!(system.get(16), Some(5 | 6)) {
-        return Err(BnError("no collision"));
-    }
-    let mut r = Reader { sys: system, builder: Builder::default(), stats: Stats::default(), polygons: 0 };
+    let mut r = Reader::new(system)?;
     r.bound(0, &math::IDENTITY, 0)?;
+    Ok((drawable(r.builder, &r.stats), r.stats))
+}
+
+/// What the parts of bound `i` are called that hold its triangles.
+pub fn part_name(i: usize) -> String {
+    format!("bound_{i}")
+}
+
+/// What the name of a part ends with that holds the capsules and cylinders of a bound.
+pub const SHAPES: &str = "_shapes";
+
+/// Like [`parse`], with the triangles of each bound of a composite, and its
+/// capsules and cylinders, as a drawable of its own ([`part_name`]).
+pub fn parse_parts(system: &[u8]) -> Result<(Vec<(String, Drawable)>, Stats), BnError> {
+    let mut r = Reader::new(system)?;
+    r.rounds = Some(Builder::default());
+    let mut out = Vec::new();
+    if system.get(16) != Some(&6) {
+        r.bound(0, &math::IDENTITY, 0)?;
+        r.take_parts(0, &mut out);
+        return Ok((out, r.stats));
+    }
+    let count = usize::from(system.u16_at(0x98).unwrap_or(0));
+    if count == 0 {
+        return Ok((out, r.stats));
+    }
+    let (children, transforms) = (r.pointer(0x70, count * 8)?, r.transforms(0, count)?);
+    for i in 0..count {
+        r.child(children + i * 8, transforms.map(|t| t + i * 64), &math::IDENTITY, 0)?;
+        r.take_parts(i, &mut out);
+    }
+    Ok((out, r.stats))
+}
+
+/// What was built, with a shader for each material type.
+fn drawable(builder: Builder, stats: &Stats) -> Drawable {
     let mut d = Drawable { name: "collision".into(), ..Default::default() };
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for (i, (material, mesh)) in r.builder.meshes.into_iter().enumerate() {
+    for (i, (material, mesh)) in builder.meshes.into_iter().enumerate() {
         for p in &mesh.positions {
             for k in 0..3 {
                 lo[k] = lo[k].min(p[k]);
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        let kind = r.stats.materials.get(usize::from(material)).copied().unwrap_or(0);
+        let kind = stats.materials.get(usize::from(material)).copied().unwrap_or(0);
         d.shaders.push(Shader { name_hash: MATERIAL_BASE + u32::from(kind), ..Default::default() });
         d.meshes.push(Mesh { shader: i as u16, ..mesh });
     }
     if lo[0] <= hi[0] {
         (d.bounds_min, d.bounds_max) = (lo, hi);
     }
-    Ok((d, r.stats))
+    d
 }
 
 #[cfg(test)]

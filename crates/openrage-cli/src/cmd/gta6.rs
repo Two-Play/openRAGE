@@ -194,7 +194,23 @@ pub(crate) fn cmd_export_obj(game_dir: &Path, vpath: &str, out: &Path, force: bo
     Ok(())
 }
 
-/// Moves the vertices of a model to where they are in an OBJ file.
+/// Whether the file is one of GTA VI that a model file can be put into.
+pub(crate) fn takes_a_model(vpath: &str) -> bool {
+    openrage_app::gta6::geometry::is_model(vpath) || openrage_app::gta6::collision::is_collision(vpath)
+}
+
+/// Refuses what only applies to the models of other games.
+fn refuse_options(o: &crate::cmd::ReplaceOptions) -> Result<()> {
+    if o.shader.is_some() || !o.lods.is_empty() || o.drawable.is_some() || o.collision.is_some() || o.donor.is_some() {
+        bail!(
+            "of a GTA VI model only the vertices can be moved, and a collision has nothing else: these options do not apply"
+        );
+    }
+    Ok(())
+}
+
+/// Moves the vertices of a model to where they are in an OBJ file, or puts the triangles of a model file into a
+/// collision.
 pub(crate) fn cmd_replace_vertices(
     game_dir: &Path,
     node: Node,
@@ -203,13 +219,9 @@ pub(crate) fn cmd_replace_vertices(
     o: &crate::cmd::ReplaceOptions,
 ) -> Result<()> {
     let Node::Rpf9File(rpf, i) = node else { bail!("{vpath} is not a file inside an archive") };
-    if o.shader.is_some() || !o.lods.is_empty() || o.drawable.is_some() || o.collision.is_some() || o.donor.is_some() {
-        bail!("of a GTA VI model only the vertices can be moved: these options do not apply");
-    }
-    let text = std::fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
-    let file = openrage_app::rpf9::file(&rpf, i)?;
-    let (data, changed) = openrage_app::gta6::geometry::with_obj(&file, &text)?;
-    outln!("{changed} vertices changed. Normals, lower levels of detail, collision and ray tracing stay as they were.");
+    refuse_options(o)?;
+    let (data, lines) = changed_shape(&rpf, i, vpath, obj)?;
+    lines.iter().for_each(|line| outln!("{line}"));
     if let Some(out) = o.out {
         std::fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
         outln!("Saved {}; the game was not changed.", out.display());
@@ -219,4 +231,19 @@ pub(crate) fn cmd_replace_vertices(
         crate::cmd::cmd_edit(game_dir, vpath, openrage_app::install::Op::Set(data), &description, None)?;
     }
     Ok(())
+}
+
+/// The model or collision with what the model file has of it, and what was done, in words.
+fn changed_shape(rpf: &rage_rpf::Rpf9, i: usize, vpath: &str, obj: &Path) -> Result<(Vec<u8>, Vec<String>)> {
+    let file = openrage_app::rpf9::file(rpf, i)?;
+    if openrage_app::gta6::collision::is_collision(vpath) {
+        let done = openrage_app::gta6::collision::with_model(&file, obj)?;
+        return Ok((done.file, done.lines));
+    }
+    let text = std::fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    let (data, changed) = openrage_app::gta6::geometry::with_obj(&file, &text)?;
+    let line = format!(
+        "{changed} vertices changed. Normals, lower levels of detail, collision and ray tracing stay as they were."
+    );
+    Ok((data, vec![line]))
 }
