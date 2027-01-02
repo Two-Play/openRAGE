@@ -122,7 +122,7 @@ impl<'a> Data<'a> {
                 continue;
             }
             let name = names::field(entry.name);
-            if let Some(child) = fields.remove(name.as_str()) {
+            if let Some(child) = take_field(&mut fields, &name, entry.name) {
                 let field = Field { at: at.plus(entry.offset), infos: &info.entries[start..i], owner: info, depth };
                 self.entry(field, entry, child).map_err(|e| line::at(child, Some(&name), &e))?;
             }
@@ -249,7 +249,7 @@ impl<'a> Data<'a> {
         let values = self.meta.enums.get(&e.key).map(Vec::as_slice).unwrap_or_default();
         for t in s.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             let too_large = || format!("{t} does not fit the field");
-            if let Some((_, bit)) = values.iter().find(|(n, _)| names::field(*n) == t) {
+            if let Some((_, bit)) = values.iter().find(|(n, _)| names::means(t, *n)) {
                 let bit = usize::try_from(*bit).map_err(|_| too_large())?;
                 *bytes.get_mut(bit / 8).ok_or_else(too_large)? |= 1 << (bit % 8);
                 continue;
@@ -264,7 +264,7 @@ impl<'a> Data<'a> {
     /// The value behind the names the reader writes for an enum or flags of 32 bits.
     fn enum_value(&self, e: &Entry, s: &str) -> R<u32> {
         let values = self.meta.enums.get(&e.key).map(Vec::as_slice).unwrap_or_default();
-        let named = |name: &str| values.iter().find(|(n, _)| names::field(*n) == name).map(|(_, v)| *v);
+        let named = |name: &str| values.iter().find(|(n, _)| names::means(name, *n)).map(|(_, v)| *v);
         let plain = |s: &str| -> R<u32> {
             let v = int(s).map_err(|_| format!("\"{s}\" is not a value of {}", names::field(e.key)))?;
             i32::try_from(v).map(|v| v as u32).or_else(|_| u32::try_from(v)).map_err(|_| format!("{s} is too large"))
@@ -301,7 +301,7 @@ impl<'a> Data<'a> {
                 None => Ok(()),
             };
         };
-        let known = |h: &u32| names::field(*h) == name;
+        let known = |h: &u32| names::means(name, *h);
         let hash = Some(names::parse(name)).filter(|h| self.meta.structs.contains_key(h));
         let hash = hash.or_else(|| self.meta.structs.keys().copied().find(known)).ok_or_else(|| not_described(name))?;
         let to = self.alloc(hash, self.info(hash)?.size)?;
@@ -471,6 +471,15 @@ fn fields_of<'a, 'i>(node: Node<'a, 'i>, hash: u32) -> R<HashMap<&'a str, Node<'
         }
     }
     Ok(fields)
+}
+
+/// Takes the field `hash` out of the XML's `fields`: under the name the reader
+/// writes, or under another one that stands for the same hash.
+fn take_field<'a, 'i>(fields: &mut HashMap<&'a str, Node<'a, 'i>>, name: &str, hash: u32) -> Option<Node<'a, 'i>> {
+    fields.remove(name).or_else(|| {
+        let spelled = fields.keys().copied().find(|n| names::means(n, hash))?;
+        fields.remove(spelled)
+    })
 }
 
 /// A vector's `x`, `y`, … attributes.

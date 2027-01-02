@@ -48,6 +48,13 @@ fn fields_of<'n, 'i>(hash: u32, node: Node<'n, 'i>) -> R<HashMap<u32, Node<'n, '
     Ok(fields)
 }
 
+/// Takes the field `hash` out of the XML's `fields`, however its name hashes to it.
+fn take_field<'n, 'i>(fields: &mut HashMap<u32, Node<'n, 'i>>, hash: u32) -> Option<Node<'n, 'i>> {
+    let spelled = || fields.iter().find(|(_, c)| names::means(c.tag_name().name(), hash)).map(|(h, _)| *h);
+    let key = if fields.contains_key(&hash) { Some(hash) } else { spelled() };
+    key.and_then(|key| fields.remove(&key))
+}
+
 /// Characters kept in the structure, at most `len`.
 fn chars(len: usize, s: &str) -> R<Vec<u8>> {
     if s.len() > len {
@@ -72,7 +79,8 @@ impl<'a> Data<'a> {
     }
 
     fn named(&self, name: &str) -> R<u32> {
-        Some(names::parse(name)).filter(|h| self.meta.structs.contains_key(h)).ok_or_else(|| {
+        let spelled = || self.meta.structs.keys().copied().find(|h| names::means(name, *h));
+        Some(names::parse(name)).filter(|h| self.meta.structs.contains_key(h)).or_else(spelled).ok_or_else(|| {
             format!("the structure \"{name}\" is not described in the original file, so it cannot be written")
         })
     }
@@ -125,7 +133,7 @@ impl<'a> Data<'a> {
                 infos.push(*entry);
                 continue;
             }
-            if let Some(child) = fields.remove(&entry.name) {
+            if let Some(child) = take_field(&mut fields, entry.name) {
                 self.entry((at.0, at.1 + entry.offset), entry, &infos, child, depth)
                     .map_err(|e| line::at(child, Some(&names::field(entry.name)), &e))?;
             }
@@ -183,7 +191,7 @@ impl<'a> Data<'a> {
     fn enum_value(&self, e: &Entry, s: &str) -> R<u32> {
         let s = s.trim();
         let values = self.meta.enums.get(&e.key).map(Vec::as_slice).unwrap_or_default();
-        let named = |name: &str| values.iter().find(|(n, _)| *n == names::parse(name)).map(|(_, v)| *v);
+        let named = |name: &str| values.iter().find(|(n, _)| names::means(name, *n)).map(|(_, v)| *v);
         let plain = |s: &str| -> R<u32> {
             let v = int(s).map_err(|_| format!("\"{s}\" is not a value of {}", names::field(e.key)))?;
             i32::try_from(v).map(|v| v as u32).or_else(|_| u32::try_from(v)).map_err(|_| format!("{s} is too large"))

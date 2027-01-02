@@ -110,6 +110,13 @@ pub fn field(hash: u32) -> String {
         .unwrap_or_else(|| format!("hash_{hash:08X}"))
 }
 
+/// Whether `text` in the XML can stand for the structure, field or enum name
+/// `hash`, whatever is registered: as [`field`] or [`parse`] read it, or by
+/// either spelling of its hash. For matching against the names a file has.
+pub(crate) fn means(text: &str, hash: u32) -> bool {
+    parse(text) == hash || jenkins_bytes(text.as_bytes()) == hash || joaat(text) == hash || field(hash) == text
+}
+
 /// Whether XML allows this as the name of an element.
 fn is_element_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
@@ -227,6 +234,19 @@ mod tests {
             assert_eq!(parse(&field(h)), h);
             assert_eq!(parse_value(&value(h)), h);
         }
+    }
+
+    #[test]
+    fn a_name_means_either_spelling_of_its_hash() {
+        // Lowercase first, as the index does: it stays the printed name.
+        register(["openragetags"]);
+        register_words(["OpenrageTags"]);
+        let hash = joaat("openragetags");
+        assert_eq!(field(hash), "openragetags");
+        assert_ne!(parse("OpenrageTags"), hash);
+        assert!(means("OpenrageTags", hash));
+        assert!(means(&format!("hash_{hash:08X}"), hash));
+        assert!(!means("OpenrageOther", hash));
     }
 
     #[test]
